@@ -1,6 +1,7 @@
 import { Outlet, useOutletContext, useParams } from "react-router-dom";
 import { AppShell } from "@/components/AppShell";
 import { AudienceView } from "@/components/AudienceView";
+import { DailyView } from "@/components/DailyView";
 import { TimingView } from "@/components/TimingView";
 import { Overview } from "@/components/Overview";
 import { PostDetail } from "@/components/PostDetail";
@@ -72,6 +73,14 @@ export function AudiencePage() {
   if (error) return <Failed error={error} />;
   if (!data) return <PageSkeleton />;
   return <AudienceView key={pageId} data={data} pageName={pages[pageIndex]?.name ?? ""} pageIndex={pageIndex} />;
+}
+
+export function DailyPage() {
+  const { pageId = "" } = useParams();
+  const { data, error } = useData(() => loadPage(pageId), [pageId]);
+  if (error) return <Failed error={error} />;
+  if (!data) return <PageSkeleton />;
+  return <DailyView key={pageId} b={data} />;
 }
 
 export function TimingPage() {

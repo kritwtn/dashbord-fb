@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ListVideo } from "lucide-react";
 import { useMemo, useState } from "react";
 import { dayBounds, postNumbers } from "@/lib/analytics";
 import type { PageBundle } from "@/lib/data";
@@ -88,6 +88,7 @@ export function DailyView({ b }: { b: PageBundle }) {
   const missing = days.filter((d) => !b.pageDaily[d]).length;
 
   const [open, setOpen] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const clips = useMemo(() => {
     if (!open) return [];
     return Object.entries(b.posts)
@@ -133,11 +134,70 @@ export function DailyView({ b }: { b: PageBundle }) {
         <div className="card-header">
           <div>
             <div className="card-title flex items-center gap-2">{monthLabel(month)} · {days.length} วัน <MetaDay /></div>
-            <div className="mt-0.5 text-xs text-muted">ตัวเลขเล็ก = เทียบกับวันก่อนหน้า</div>
+            <div className="mt-0.5 text-xs text-muted"><span className="md:hidden">กดวันเพื่อดูยอดอื่น</span><span className="hidden md:inline">ตัวเลขเล็ก = เทียบกับวันก่อนหน้า</span></div>
           </div>
           {missing > 0 && <span className="badge bg-primary-soft text-primary-text">ยังไม่มีข้อมูล {missing} วัน · กด Sync เพื่อดึง</span>}
         </div>
-        <div className="overflow-x-auto">
+        {/* mobile: date + money per row, tap to expand the rest */}
+        <ul className="divide-y divide-line md:hidden">
+          {rows.map((day) => {
+            const prev = addDays(day, -1);
+            const wd = new Date(day + "T00:00:00Z").getUTCDay();
+            const thbV = val(day, "revenueThb");
+            const usdV = val(day, "revenue");
+            const isOpen = expanded === day;
+            return (
+              <li key={day}>
+                <button type="button" onClick={() => setExpanded(isOpen ? null : day)} aria-expanded={isOpen}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-hover">
+                  <span className={`w-7 shrink-0 text-xs ${wd === 0 || wd === 6 ? "text-primary-text" : "text-muted"}`}>{WEEKDAY[wd]}</span>
+                  <span className="flex min-w-0 flex-1 items-center gap-2 font-medium">
+                    {thDay(day)}
+                    {day === today && <span className="badge bg-primary-soft text-primary-text">วันนี้</span>}
+                  </span>
+                  <span className="text-right">
+                    <span className="num block font-semibold text-up">{thbV == null ? <Dash /> : thb(thbV)}</span>
+                    <span className="num block text-[11px] text-muted">{usdV == null ? "" : usd(usdV)}</span>
+                  </span>
+                  <ChevronDown size={16} className={`shrink-0 text-faint transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                </button>
+                {isOpen && (
+                  <div className="fade-in bg-subtle px-4 pb-4 pt-1">
+                    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line">
+                      {COLS.filter((c) => !c.money).map((c) => {
+                        const v = val(day, c.k);
+                        const pv = val(prev, c.k);
+                        const g = c.k === "posts" || c.k === "follows" || v == null || pv == null ? undefined : pct(v, pv);
+                        return (
+                          <div key={c.k} className={`bg-surface px-3 py-2.5 ${c.k === "posts" ? "col-span-2" : ""}`}>
+                            <div className="text-[11px] text-muted">{c.label}</div>
+                            <div className="mt-0.5 flex items-baseline gap-1.5">
+                              <span className="num font-semibold">{fmtVal(c, v) ?? <Dash />}</span>
+                              {g !== undefined && <Growth g={g} size="xs" />}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <button type="button" className="btn mt-3 h-9 w-full text-[13px]" onClick={() => setOpen(day)}>
+                      <ListVideo size={15} /> ดูว่ามาจากคลิปไหน
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          <li className="flex items-center gap-3 bg-subtle px-4 py-3">
+            <span className="flex-1 font-semibold">รวม {days.length} วัน</span>
+            <span className="text-right">
+              <span className="num block font-semibold text-up">{fmtVal(COLS.find((c) => c.k === "revenueThb")!, total(COLS.find((c) => c.k === "revenueThb")!)) ?? <Dash />}</span>
+              <span className="num block text-[11px] text-muted">{fmtVal(COLS.find((c) => c.k === "revenue")!, total(COLS.find((c) => c.k === "revenue")!)) ?? ""}</span>
+            </span>
+            <span className="w-4" />
+          </li>
+        </ul>
+
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-sm">
             <thead className="bg-subtle text-xs text-muted">
               <tr>

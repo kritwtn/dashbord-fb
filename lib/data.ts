@@ -1,6 +1,6 @@
 import { metaDayStart } from "./format";
 import { db } from "./store";
-import type { Metrics, PageDay, PageInfo, PostDay, PostInfo, SyncRun } from "./types";
+import { lastPerSnap, snapKey, type Metrics, type PageDay, type PageInfo, type PostDay, type PostInfo, type SyncRun } from "./types";
 
 export async function listPages(): Promise<PageInfo[]> {
   const v = (await db().ref("pages").get()).val() ?? {};
@@ -28,13 +28,15 @@ export async function loadPage(pageId: string): Promise<PageBundle | null> {
     r(`latest/${pageId}`).get(),
     r(`postDaily/${pageId}`).get(),
     r(`pageDaily/${pageId}`).get(),
-    r(`syncs/${pageId}`).orderByKey().limitToLast(2).get(),
+    r(`syncs/${pageId}`).orderByKey().limitToLast(40).get(),
   ]);
   if (!page.exists()) return null;
-  const runs = Object.values<SyncRun>(syncs.val() ?? {}).sort((a, b) => a.at - b.at);
-  const lastSync = runs.at(-1);
-  const prevSync = runs.length > 1 ? runs[0] : undefined;
-  const prev = prevSync ? ((await r(`snapshots/${pageId}/${prevSync.id}`).get()).val() ?? {}) : {};
+  const all = Object.values<SyncRun>(syncs.val() ?? {}).sort((a, b) => a.at - b.at);
+  const lastSync = all.at(-1);
+  // "previous" = the snapshot before the latest one (i.e. the previous day once snapshots are daily)
+  const snaps = lastPerSnap(all);
+  const prevSync = snaps.length > 1 ? snaps.at(-2) : undefined;
+  const prev = prevSync ? ((await r(`snapshots/${pageId}/${snapKey(prevSync)}`).get()).val() ?? {}) : {};
   return {
     page: page.val(),
     posts: posts.val() ?? {},
@@ -61,9 +63,9 @@ export async function loadPost(pageId: string, postKey: string) {
   if (!post) throw new Error("ไม่พบโพสต์นี้");
   // masked number for secret mode: #1 = oldest, same as the lists
   const postNo = Object.entries(posts).sort((x, y) => x[1].createdTime.localeCompare(y[1].createdTime)).findIndex(([k]) => k === postKey) + 1;
-  const runs = Object.values<SyncRun>(syncs.val() ?? {}).sort((a, b) => a.at - b.at);
+  const runs = lastPerSnap(Object.values<SyncRun>(syncs.val() ?? {}).sort((a, b) => a.at - b.at));
   const snaps = await Promise.all(
-    runs.map(async (s) => ({ sync: s, m: (await r(`snapshots/${pageId}/${s.id}/${postKey}`).get()).val() as Metrics | null })),
+    runs.map(async (s) => ({ sync: s, m: (await r(`snapshots/${pageId}/${snapKey(s)}/${postKey}`).get()).val() as Metrics | null })),
   );
   return {
     page: page.val() as PageInfo,
@@ -92,9 +94,9 @@ export async function loadAudience(pageId: string): Promise<Record<string, Audie
  */
 export async function loadFollowGains(pageId: string, day: string, created: Record<string, string>, toDay = day) {
   const HOUR = 3600000;
-  const runs = Object.values<SyncRun>((await db().ref(`syncs/${pageId}`).get()).val() ?? {})
+  const runs = lastPerSnap(Object.values<SyncRun>((await db().ref(`syncs/${pageId}`).get()).val() ?? {})
     .filter((r) => r.source !== "csv")
-    .sort((a, b) => a.at - b.at);
+    .sort((a, b) => a.at - b.at));
   const start = metaDayStart(day);
   const end = metaDayStart(toDay) + 24 * HOUR;
   const nearest = (t: number) => {
@@ -105,7 +107,7 @@ export async function loadFollowGains(pageId: string, day: string, created: Reco
   const to = end > Date.now() ? runs.at(-1) : nearest(end);
   if (!from || !to || to.at <= from.at) return null;
 
-  const snap = (r: SyncRun) => db().ref(`snapshots/${pageId}/${r.id}`).get().then((s) => (s.val() ?? {}) as Record<string, Metrics>);
+  const snap = (r: SyncRun) => db().ref(`snapshots/${pageId}/${snapKey(r)}`).get().then((s) => (s.val() ?? {}) as Record<string, Metrics>);
   // latest value per post inside the window (a sync may skip quiet posts)
   const inside = await Promise.all(runs.filter((r) => r.at > from.at && r.at <= to.at).map(snap));
   const last: Record<string, number> = {};

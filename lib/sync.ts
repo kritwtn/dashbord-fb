@@ -1,3 +1,4 @@
+import { metaDay } from "./format";
 import { db, safeKey } from "./store";
 import { fetchAudience, fetchFollowers, fetchPageDaily, fetchPostDaily, fetchPostMetrics, fetchPosts, fetchStories, pageToken, refreshPages } from "./fb";
 import type { Metrics, PostInfo, SyncRun } from "./types";
@@ -34,17 +35,21 @@ export async function syncPage(pageId: string, opts: SyncOptions = {}): Promise<
   const { source = "api", full = false } = opts;
   const at = Date.now();
   const id = newSyncId(new Date(at));
+  // one snapshot per Meta day: a later sync the same day overwrites (and adds to) that day's numbers
+  const snap = metaDay(new Date(at).toISOString());
   const token = await pageToken(pageId);
   const read = (p: string) => db().ref(p).get().then((s) => s.val());
 
   // none of these need the post list, so they run alongside it
   const storiesP = fetchStories(pageId, token).catch(() => []); // stories only exist for 24h; best effort
   const followersP = fetchFollowers(pageId, token).catch(() => undefined);
-  const [page, knownLatest, knownDaily]: any[] = await Promise.all([
+  const [page, knownLatest, knownDaily, knownPosts]: any[] = await Promise.all([
     read(`pages/${pageId}`),
     full ? {} : read(`latest/${pageId}`).then((v) => v ?? {}),
     full ? {} : read(`postDaily/${pageId}`).then((v) => v ?? {}),
+    read(`posts/${pageId}`).then((v) => v ?? {}),
   ]);
+  const knownLength = new Set(Object.values<PostInfo>(knownPosts).filter((p) => p?.length != null).map((p) => p.id));
   const lastSyncAt: number | undefined = full ? undefined : page?.lastSyncAt;
   const sinceLast = opts.dailyDays ?? (lastSyncAt ? Math.min(90, Math.max(3, Math.ceil((at - lastSyncAt) / DAY) + 2)) : 30);
 
@@ -83,7 +88,7 @@ export async function syncPage(pageId: string, opts: SyncOptions = {}): Promise<
     : opts.dailyDays ?? Math.min(90, Math.max(sinceLast, Math.ceil((at - stalest) / DAY) + 2));
 
   const [metrics, { daily, failed }, [pageDaily, audience], stories, followers] = await Promise.all([
-    fetchPostMetrics(refresh, token),
+    fetchPostMetrics(refresh, token, knownLength),
     fetchPostDaily(refresh.map((p) => p.info), token, dailyDays),
     early ?? pageSeries(dailyDays),
     storiesP,
@@ -98,10 +103,11 @@ export async function syncPage(pageId: string, opts: SyncOptions = {}): Promise<
     const m = failed.has(info.id) ? undefined : metrics[info.id];
     if (m) refreshed++;
     // keep previously-known length when we didn't refetch this post
-    if (m) updates[`posts/${pageId}/${k}`] = { ...info, ...(m.length != null ? { length: m.length } : {}) };
+    const length = m?.length ?? knownPosts[k]?.length;
+    if (m) updates[`posts/${pageId}/${k}`] = { ...info, ...(length != null ? { length } : {}) };
     else for (const [f, v] of Object.entries(info)) updates[`posts/${pageId}/${k}/${f}`] = v;
     if (m) {
-      updates[`snapshots/${pageId}/${id}/${k}`] = m.metrics;
+      updates[`snapshots/${pageId}/${snap}/${k}`] = m.metrics;
       updates[`latest/${pageId}/${k}`] = { ...m.metrics, syncId: id, at };
     }
     for (const [day, d] of Object.entries(daily[info.id] ?? {})) updates[`postDaily/${pageId}/${k}/${day}`] = d;
@@ -109,13 +115,13 @@ export async function syncPage(pageId: string, opts: SyncOptions = {}): Promise<
   for (const s of stories) {
     const k = safeKey(s.info.id);
     updates[`posts/${pageId}/${k}`] = s.info;
-    updates[`snapshots/${pageId}/${id}/${k}`] = s.metrics;
+    updates[`snapshots/${pageId}/${snap}/${k}`] = s.metrics;
     updates[`latest/${pageId}/${k}`] = { ...s.metrics, syncId: id, at };
   }
   for (const [day, v] of Object.entries(pageDaily)) updates[`pageDaily/${pageId}/${day}`] = v;
   for (const [day, v] of Object.entries(audience)) updates[`audience/${pageId}/${day}`] = v;
   const run: SyncRun = {
-    id, at, source,
+    id, at, source, snap,
     postCount: posts.length + stories.length,
     refreshed: refreshed + stories.length,
     ...(refresh.length > refreshed ? { failed: refresh.length - refreshed } : {}),

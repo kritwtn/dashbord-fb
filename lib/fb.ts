@@ -173,21 +173,36 @@ export async function fetchStories(pageId: string, token: string) {
   });
 }
 
+const LIST_SLICES = 9; // the listing range is cut into this many slices, listed in parallel
+
 export type RawCounts = { comments?: number; reactions?: number; shares?: number };
 
 /** Lists posts published since `sinceIso`. Comment/reaction counts need pages_read_user_content; falls back without. */
 export async function fetchPosts(pageId: string, token: string, sinceIso: string, tryCounts = true) {
   const base = "id,created_time,message,permalink_url,status_type,full_picture,shares";
   const rich = `${base},comments.summary(true).limit(0),reactions.summary(true).limit(0)`;
+  // Paging through /posts is sequential and slow (~3s per page), so the range is cut into LIST_SLICES
+  // slices that are listed in parallel, each paging on its own (90 days: 11.7s → 2.8s).
   const list = async (fields: string) => {
-    const rows: any[] = [];
-    let next: string | undefined = `${pageId}/posts?fields=${encodeURIComponent(fields)}&limit=100&since=${encodeURIComponent(sinceIso)}`;
-    while (next) {
-      const r: any = await graph(next, token);
-      rows.push(...r.data);
-      next = r.paging?.next;
-    }
-    return rows;
+    const from = Date.parse(sinceIso);
+    const until = Date.now() + 86400000;
+    const step = Math.ceil((until - from) / LIST_SLICES);
+    const slices: [number, number][] = [];
+    for (let s = from; s < until; s += step) slices.push([s, Math.min(s + step, until)]);
+    const one = async ([s, u]: [number, number]) => {
+      const rows: any[] = [];
+      let next: string | undefined =
+        `${pageId}/posts?fields=${encodeURIComponent(fields)}&limit=100&since=${Math.floor(s / 1000)}&until=${Math.floor(u / 1000)}`;
+      while (next) {
+        const r: any = await graph(next, token);
+        rows.push(...r.data);
+        next = r.paging?.next;
+      }
+      return rows;
+    };
+    const parts = await Promise.all(slices.map(one));
+    const seen = new Set<string>();
+    return parts.flat().filter((p) => !seen.has(p.id) && !!seen.add(p.id)); // a post on a slice edge may appear twice
   };
   let rows: any[];
   let hasCounts = tryCounts;
@@ -239,21 +254,24 @@ const sumObj = (o: any) => (o && typeof o === "object" ? Object.values(o).reduce
 export async function fetchPostMetrics(
   posts: { info: PostInfo; counts: RawCounts }[],
   token: string,
+  /** post ids whose video length is already stored: a length never changes, so skip that call */
+  knownLength: Set<string> = new Set(),
 ): Promise<Record<string, { metrics: Metrics; length?: number }>> {
   const urls: string[] = [];
+  const calls = (info: PostInfo) => (info.videoId ? (knownLength.has(info.id) ? 3 : 4) : 2);
   for (const { info } of posts) {
     urls.push(`${info.id}/insights?metric=${POST_LIFETIME}&period=lifetime`);
     urls.push(`${info.id}/insights?metric=content_monetization_earnings&period=lifetime`);
     if (info.videoId) {
       urls.push(`${info.videoId}/video_insights`);
-      urls.push(`${info.videoId}?fields=length`);
+      if (!knownLength.has(info.id)) urls.push(`${info.videoId}?fields=length`);
     }
   }
   const res = await batch(urls, token);
   const out: Record<string, { metrics: Metrics; length?: number }> = {};
   let i = 0;
   for (const { info, counts } of posts) {
-    const n = info.videoId ? 4 : 2;
+    const n = calls(info);
     if (res.slice(i, i + n).some(isTransient)) {
       i += n;
       continue;
@@ -275,7 +293,7 @@ export async function fetchPostMetrics(
     let length: number | undefined;
     if (info.videoId) {
       const vi = res[i++];
-      const vl = res[i++];
+      const vl = n === 4 ? res[i++] : undefined;
       if (!(vi instanceof FbError)) {
         const social = val(vi.data, "post_video_social_actions") ?? {};
         if (counts.comments == null) m.comments = social.COMMENT ?? 0;
@@ -286,7 +304,7 @@ export async function fetchPostMetrics(
         m.viewTimeMs = val(vi.data, "post_video_view_time") ?? 0;
         if (!m.reactions) m.reactions = sumObj(val(vi.data, "post_video_likes_by_reaction_type"));
       }
-      if (!(vl instanceof FbError) && vl.length != null) length = Math.round(vl.length);
+      if (vl && !(vl instanceof FbError) && vl.length != null) length = Math.round(vl.length);
     }
     out[info.id] = { metrics: m, ...(length != null ? { length } : {}) };
   }

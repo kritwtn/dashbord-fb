@@ -74,6 +74,8 @@ export type SyncRun = {
   /** posts that should have been refreshed but whose Graph calls kept failing (kept their old values) */
   failed?: number;
   dailyDays?: number;
+  /** snapshot this run wrote into: one per Meta day (later runs of the day overwrite it). Older runs: their own id. */
+  snap?: string;
   full?: boolean;
   error?: string;
 };
@@ -86,6 +88,14 @@ export type PageDay = {
   engagements?: number;
   videoViews?: number;
   revenue?: number; // USD
+};
+
+/** Key of the snapshot a run's numbers live under. */
+export const snapKey = (r: SyncRun) => r.snap ?? r.id;
+/** Runs (oldest first) reduced to the last run of each snapshot: earlier runs of a day were overwritten. */
+export const lastPerSnap = (runs: SyncRun[]) => {
+  const last = new Map(runs.map((r) => [snapKey(r), r]));
+  return runs.filter((r) => last.get(snapKey(r)) === r);
 };
 
 export const emptyMetrics = (): Metrics => ({

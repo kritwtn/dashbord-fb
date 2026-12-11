@@ -24,3 +24,12 @@ export function useRouter() {
     refresh: () => window.dispatchEvent(new Event(REFRESH_EVENT)),
   };
 }
+
+/** Last page the user was on (path + query), so reopening the site lands there again. Per browser only. */
+const LAST_KEY = "lastPath";
+export function lastPath(): string | null {
+  try { return localStorage.getItem(LAST_KEY); } catch { return null; }
+}
+export function rememberPath(path: string) {
+  try { localStorage.setItem(LAST_KEY, path); } catch { /* storage blocked: just don't remember */ }
+}

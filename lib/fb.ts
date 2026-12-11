@@ -443,3 +443,60 @@ export async function fetchAudience(pageId: string, token: string, days = 30) {
   }
   return out;
 }
+
+// ---------- Scheduled queue ----------
+
+export type Scheduled = {
+  id: string;
+  kind: "reel" | "video" | "post";
+  at: string; // ISO, when it will go live
+  message: string;
+  picture?: string;
+  length?: number;
+  permalink?: string;
+  /** "ready" or a processing/upload state worth showing */
+  state?: string;
+};
+
+const toIso = (t: any): string | undefined =>
+  t == null ? undefined : typeof t === "number" || /^\d+$/.test(String(t)) ? new Date(Number(t) * 1000).toISOString() : new Date(t).toISOString();
+
+/**
+ * Posts and videos waiting for their scheduled publish time. Read live from Graph (nothing is stored):
+ * feed posts from /scheduled_posts, Reels and videos from /video_reels and /videos whose publish status
+ * is not "published" yet. Edges that fail (missing permission, edge not available) are skipped.
+ */
+export async function fetchScheduled(pageId: string): Promise<{ items: Scheduled[]; failed: string[] }> {
+  const token = await pageToken(pageId);
+  const vfields = "id,description,title,published,scheduled_publish_time,created_time,picture,length,status,permalink_url";
+  const edges: [Scheduled["kind"], string][] = [
+    ["post", `${pageId}/scheduled_posts?fields=id,message,scheduled_publish_time,created_time,full_picture,permalink_url&limit=100`],
+    ["reel", `${pageId}/video_reels?fields=${vfields}&limit=100`],
+    ["video", `${pageId}/videos?fields=${vfields}&limit=100`],
+  ];
+  const failed: string[] = [];
+  const byId = new Map<string, Scheduled>();
+  const now = Date.now();
+  const results = await Promise.all(edges.map(([, path]) => graph(path, token).catch(() => null)));
+  edges.forEach(([kind], i) => {
+    const r: any = results[i];
+    if (!r) { failed.push(kind); return; }
+    for (const x of r.data ?? []) {
+      const phase = x.status?.publishing_phase;
+      const at = toIso(x.scheduled_publish_time) ?? toIso(phase?.publish_time);
+      const pending = kind === "post" || phase?.publish_status === "scheduled" || x.published === false;
+      if (!pending || !at || Date.parse(at) < now - 3600_000) continue; // drafts without a time, or already past
+      if (byId.has(x.id) && kind === "video") continue; // a Reel is also listed under /videos
+      const link: string | undefined = x.permalink_url;
+      byId.set(x.id, {
+        id: x.id, kind, at,
+        message: x.message ?? x.description ?? x.title ?? "",
+        picture: x.full_picture ?? x.picture,
+        length: x.length,
+        permalink: link ? (link.startsWith("http") ? link : `https://www.facebook.com${link}`) : undefined,
+        state: x.status?.video_status && x.status.video_status !== "ready" ? x.status.video_status : undefined,
+      });
+    }
+  });
+  return { items: [...byId.values()].sort((a, b) => a.at.localeCompare(b.at)), failed };
+}

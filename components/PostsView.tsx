@@ -6,6 +6,7 @@ import { buildRows, dayBounds, postNumbers, type PostRow } from "@/lib/analytics
 import type { PageBundle } from "@/lib/data";
 import { compact, num, thDate, thDay, TYPE_LABEL, usd } from "@/lib/format";
 import { computeWindow, useRangeParam } from "@/lib/range";
+import { ScheduledList } from "./ScheduledList";
 import { Thumb, useSecret } from "./Secret";
 import { progress } from "./TopProgress";
 import { Sparkline } from "./Sparkline";
@@ -47,6 +48,12 @@ export function PostsView({ b }: { b: PageBundle }) {
   useEffect(() => setQ(sp.get("q") ?? ""), [sp]);
   useEffect(() => setPage(1), [type, q, sort, range.key, range.pickDay]);
   const pick = (t: string) => { setType(t); progress.pulse(); };
+  const scheduled = sp.get("tab") === "scheduled";
+  const setTab = (s: boolean) => {
+    const n = new URLSearchParams(sp.toString());
+    s ? n.set("tab", "scheduled") : n.delete("tab");
+    router.replace(n.toString() ? `${pathname}?${n}` : pathname);
+  };
 
   const title = (r: PostRow) => (secret ? `โพสต์ #${nos[r.key]}` : r.p.message || "(ไม่มีข้อความ)");
   const rows = useMemo(() => buildRows(b, win, lastDay, range.allow), [b, win, lastDay, range.allow]);
@@ -132,6 +139,12 @@ export function PostsView({ b }: { b: PageBundle }) {
         </div>
       </div>
 
+      <div className="seg" aria-label="สถานะโพสต์">
+        <button data-active={!scheduled} onClick={() => setTab(false)}>เผยแพร่แล้ว</button>
+        <button data-active={scheduled} onClick={() => setTab(true)}>กำหนดเวลา</button>
+      </div>
+
+      {scheduled ? <ScheduledList pageId={b.page.id} /> : (
       <section className="card overflow-hidden">
         {/* toolbar */}
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
@@ -239,6 +252,7 @@ export function PostsView({ b }: { b: PageBundle }) {
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

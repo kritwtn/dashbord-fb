@@ -9,7 +9,7 @@ import { TopProgress } from "@/components/TopProgress";
 import { AuthProvider } from "@/lib/auth";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
-import { AudiencePage, DailyPage, OverviewPage, PageLayout, PostPage, PostsPage, TimingPage } from "./pages/PageRoutes";
+import { AudiencePage, DailyPage, OverviewPage, PageLayout, PostPage, PostsPage, TiersPage, TimingPage } from "./pages/PageRoutes";
 import { RequireAdmin } from "./pages/RequireAdmin";
 
 createRoot(document.getElementById("root")!).render(
@@ -31,6 +31,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="audience" element={<AudiencePage />} />
                   <Route path="timing" element={<TimingPage />} />
                   <Route path="daily" element={<DailyPage />} />
+                  <Route path="tiers" element={<TiersPage />} />
                   <Route path="post/:postKey" element={<PostPage />} />
                 </Route>
               </Route>

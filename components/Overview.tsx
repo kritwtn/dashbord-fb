@@ -37,14 +37,24 @@ export function Overview({ b, pageIndex }: { b: PageBundle; pageIndex: number })
   const nos = useMemo(() => postNumbers(b), [b]);
   const title = (key: string, p: PostInfo) => (secret ? `โพสต์ #${nos[key]}` : p.message || "(ไม่มีข้อความ)");
 
-  const chartDays = range.key === "all" ? daysBetween(firstDay, lastDay) : daysBetween(addDays(win.to, -Math.max(13, win.len - 1)), win.to);
+  // "this month" shows exactly the 1st..today; short ranges are padded to 14 days for context
+  const month = range.key === "month";
+  const chartDays = range.key === "all" ? daysBetween(firstDay, lastDay)
+    : month ? daysBetween(win.from, win.to)
+    : daysBetween(addDays(win.to, -Math.max(13, win.len - 1)), win.to);
   const span = chartDays.length;
   const cm = [...KPIS, ...EXTRA].find((m) => m.key === metric)!;
   const ghost = range.key !== "all" && metric !== "follows";
-  const chartData = chartDays.map((day) => ({
+  // ghost day: same date of the previous month for "this month", otherwise the day one span earlier
+  const prevOf = (day: string, i: number) => {
+    if (!month) return addDays(day, -span);
+    const d = addDays(win.prevFrom, i);
+    return d <= win.prevTo ? d : "";
+  };
+  const chartData = chartDays.map((day, i) => ({
     day,
     cur: range.allow && !range.allow(day) ? null : b.pageDaily[day]?.[metric] ?? null,
-    prev: ghost && (!range.allow || range.allow(addDays(day, -span))) ? b.pageDaily[addDays(day, -span)]?.[metric] ?? null : null,
+    prev: ghost && prevOf(day, i) && (!range.allow || range.allow(prevOf(day, i))) ? b.pageDaily[prevOf(day, i)]?.[metric] ?? null : null,
   }));
 
   const rows = useMemo(() => buildRows(b, win, lastDay, range.allow), [b, win, lastDay, range.allow]);

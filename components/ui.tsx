@@ -137,14 +137,20 @@ export function WeekdayFilter({ mask, onChange }: { mask: string; onChange: (m: 
         <span className="whitespace-nowrap">วัน: {maskLabel(mask)}</span>
       </button>
       {open && (
-        <div role="dialog" aria-label="กรองวันในสัปดาห์" className="menu right-0 w-[268px] p-3">
-          <div className="mb-2 text-xs font-medium text-muted">นับเฉพาะวัน</div>
-          <div className="grid grid-cols-7 gap-1">
+        <>
+        {/* phone: bottom sheet with a backdrop (a dropdown anchored to the button ran off the screen) */}
+        <div className="fixed inset-0 z-40 bg-black/40 sm:hidden" onClick={() => setOpen(false)} aria-hidden />
+        <div role="dialog" aria-label="กรองวันในสัปดาห์"
+          className="fixed inset-x-0 bottom-0 z-50 rounded-t-2xl border-t border-line bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-pop)]
+            sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:mt-2 sm:w-[268px] sm:rounded-xl sm:border sm:p-3">
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line sm:hidden" />
+          <div className="mb-2 text-sm font-medium text-muted sm:text-xs">นับวิวเฉพาะวัน</div>
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-1">
             {WEEKDAY_LABELS.map((l, i) => {
               const on = mask[i] === "1";
               return (
                 <button key={l} onClick={() => toggle(i)} aria-pressed={on}
-                  className={`h-9 rounded-lg text-[13px] font-medium transition-colors ${on ? "bg-primary text-primary-ink" : "bg-subtle text-muted hover:text-text"} ${i >= 5 && !on ? "text-down/80" : ""}`}>
+                  className={`h-11 rounded-lg text-sm font-medium sm:h-9 sm:text-[13px] transition-colors ${on ? "bg-primary text-primary-ink" : "bg-subtle text-muted hover:text-text"} ${i >= 5 && !on ? "text-down/80" : ""}`}>
                   {l}
                 </button>
               );
@@ -152,12 +158,14 @@ export function WeekdayFilter({ mask, onChange }: { mask: string; onChange: (m: 
           </div>
           <div className="mt-3 space-y-0.5 border-t border-line pt-2">
             {presets.map(([label, m]) => (
-              <button key={m} className="menu-item py-1.5" onClick={() => { onChange(m); setOpen(false); }}>
+              <button key={m} className="menu-item py-3 sm:py-1.5" onClick={() => { onChange(m); setOpen(false); }}>
                 <Check size={14} className={mask === m ? "text-primary-text" : "opacity-0"} />{label}
               </button>
             ))}
           </div>
+          <button className="btn btn-primary mt-3 h-11 w-full sm:hidden" onClick={() => setOpen(false)}>เสร็จ</button>
         </div>
+        </>
       )}
     </div>
   );

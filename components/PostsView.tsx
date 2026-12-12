@@ -189,7 +189,7 @@ export function PostsView({ b }: { b: PageBundle }) {
           <div className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto px-1">
             {[null, 0, 1, 2, 3, 4, 5, 6].map((d) => (
               <button key={d ?? "all"} onClick={() => { setWd(d); progress.pulse(); }}
-                className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
+                className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg px-3 text-[13px] sm:h-7 sm:px-2.5 font-medium transition-colors ${
                   wd === d ? "bg-text text-bg" : "text-muted hover:bg-hover hover:text-text"}`}>
                 {d == null ? "ทุกวัน" : POST_WD[d]}
                 {d != null && <span className={`num text-xs ${wd === d ? "opacity-70" : "text-faint"}`}>{wdCounts[d]}</span>}

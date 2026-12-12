@@ -29,6 +29,9 @@ const COLS: { k: SortKey; label: string; optional?: boolean }[] = [
 ];
 const TYPES = ["reel", "photo", "text", "link", "video", "story"] as const;
 const PAGE_SIZE = 25;
+// weekday a post was published, in Thai time (0 = Sunday)
+const POST_WD = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์"];
+const postWeekday = (iso: string) => new Date(Date.parse(iso) + 7 * 3600000).getUTCDay();
 
 export function PostsView({ b }: { b: PageBundle }) {
   const { on: secret } = useSecret();
@@ -41,12 +44,13 @@ export function PostsView({ b }: { b: PageBundle }) {
   const nos = useMemo(() => postNumbers(b), [b]);
 
   const [type, setType] = useState<string>("all");
+  const [wd, setWd] = useState<number | null>(null);
   const [q, setQ] = useState(sp.get("q") ?? "");
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "views", dir: "desc" });
   const [more, setMore] = useState(false);
   const [page, setPage] = useState(1);
   useEffect(() => setQ(sp.get("q") ?? ""), [sp]);
-  useEffect(() => setPage(1), [type, q, sort, range.key, range.pickDay]);
+  useEffect(() => setPage(1), [type, wd, q, sort, range.key, range.pickDay]);
   const pick = (t: string) => { setType(t); progress.pulse(); };
   const scheduled = sp.get("tab") === "scheduled";
   const setTab = (s: boolean) => {
@@ -65,7 +69,8 @@ export function PostsView({ b }: { b: PageBundle }) {
 
   const filtered = useMemo(() => {
     const ql = secret ? "" : q.trim().toLowerCase();
-    const list = rows.filter((r) => (type === "all" || r.p.type === type) && (!ql || r.p.message.toLowerCase().includes(ql)));
+    const list = rows.filter((r) => (type === "all" || r.p.type === type) && (wd == null || postWeekday(r.p.createdTime) === wd)
+      && (!ql || r.p.message.toLowerCase().includes(ql)));
     const dir = sort.dir === "asc" ? 1 : -1;
     const get = (r: PostRow): number | string => {
       switch (sort.key) {
@@ -81,7 +86,12 @@ export function PostsView({ b }: { b: PageBundle }) {
       const x = get(a), y = get(c);
       return (typeof x === "string" ? x.localeCompare(String(y), "th") : x - (y as number)) * dir;
     });
-  }, [rows, type, q, sort, secret, nos]);
+  }, [rows, type, wd, q, sort, secret, nos]);
+  const wdCounts = useMemo(() => {
+    const c = [0, 0, 0, 0, 0, 0, 0];
+    for (const r of rows) if (type === "all" || r.p.type === type) c[postWeekday(r.p.createdTime)]++;
+    return c;
+  }, [rows, type]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const view = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -170,6 +180,21 @@ export function PostsView({ b }: { b: PageBundle }) {
             <button className={`btn hidden md:inline-flex ${more ? "border-primary/60 bg-primary-soft" : ""}`} onClick={() => setMore((v) => !v)} aria-pressed={more}>
               <Columns3 size={15} />{more ? "คอลัมน์หลัก" : "คอลัมน์เพิ่ม"}
             </button>
+          </div>
+        </div>
+
+        {/* weekday the post was published (Thai time) */}
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+          <span className="shrink-0 text-xs text-muted">วันที่โพสต์</span>
+          <div className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto px-1">
+            {[null, 0, 1, 2, 3, 4, 5, 6].map((d) => (
+              <button key={d ?? "all"} onClick={() => { setWd(d); progress.pulse(); }}
+                className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
+                  wd === d ? "bg-text text-bg" : "text-muted hover:bg-hover hover:text-text"}`}>
+                {d == null ? "ทุกวัน" : POST_WD[d]}
+                {d != null && <span className={`num text-xs ${wd === d ? "opacity-70" : "text-faint"}`}>{wdCounts[d]}</span>}
+              </button>
+            ))}
           </div>
         </div>
 

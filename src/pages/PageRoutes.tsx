@@ -9,7 +9,7 @@ import { Overview } from "@/components/Overview";
 import { PostDetail } from "@/components/PostDetail";
 import { PostsView } from "@/components/PostsView";
 import { ErrorState } from "@/components/ui";
-import { REFRESH_EVENT, rememberPath } from "@/lib/nav";
+import { forgetPostsList, REFRESH_EVENT, rememberPath } from "@/lib/nav";
 import { useAuth } from "@/lib/auth";
 import { listPages, loadAudience, loadPage, loadPost, recentSyncs } from "@/lib/data";
 import type { PageInfo } from "@/lib/types";
@@ -23,6 +23,8 @@ export function PageLayout() {
   const { user } = useAuth();
   const loc = useLocation();
   useEffect(() => rememberPath(loc.pathname + loc.search), [loc.pathname, loc.search]);
+  // the remembered list spot only serves list → post → back; visiting any other page ends that trip
+  useEffect(() => { if (!/^\/p\/[^/]+\/post/.test(loc.pathname)) forgetPostsList(); }, [loc.pathname]);
   const pages = useData(listPages, []);
   const syncs = useData(() => recentSyncs(pageId, 8), [pageId]);
   const list = pages.data ?? [];

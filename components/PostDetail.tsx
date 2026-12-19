@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, CalendarDays, CircleDollarSign, Clock, ExternalLink, Eye, Maximize2, Minimize2, UserPlus } from "lucide-react";
-import Link from "@/lib/nav";
+import Link, { postsListHref } from "@/lib/nav";
 import { ageLabel, daysBetween, metaDayInBkk, num, thDate, thDateParts, thDay, usd } from "@/lib/format";
 import type { Metrics, PostDay, PostInfo, SyncRun } from "@/lib/types";
 import { DailyChart, Legend } from "./DailyChart";
@@ -51,7 +51,7 @@ export function PostDetail(props: {
 
   return (
     <div className="fade-in mx-auto max-w-[1100px] space-y-5 px-4 pb-12 pt-6 sm:px-6">
-      <Link href={`/p/${props.pageId}/posts`} className="inline-flex items-center gap-1.5 rounded-lg px-1 text-sm text-muted transition-colors hover:text-text">
+      <Link href={postsListHref(props.pageId)} className="inline-flex items-center gap-1.5 rounded-lg px-1 text-sm text-muted transition-colors hover:text-text">
         <ArrowLeft size={15} /> โพสต์ทั้งหมด · {maskPage(secret, props.pageName, props.pageIndex)}
       </Link>
 

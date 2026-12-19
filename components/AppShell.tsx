@@ -87,7 +87,8 @@ export function AppShell({ pages, pageId, email, syncs, children }: Props) {
   const page = pages[idx];
   const qs = (() => {
     const n = new URLSearchParams(sp.toString());
-    n.delete("q");
+    // filters of the posts list stay on the posts list
+    for (const k of ["q", "type", "pd", "sort", "cols", "page"]) n.delete(k);
     const s = n.toString();
     return s ? `?${s}` : "";
   })();

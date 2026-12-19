@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Columns3, Search, X } from "lucide-react";
 import Link from "@/lib/nav";
-import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
-import { useEffect, useMemo, useState } from "react";
+import { postsListScroll, savePostsList, usePathname, useRouter, useSearchParams } from "@/lib/nav";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { buildRows, dayBounds, postNumbers, type PostRow } from "@/lib/analytics";
 import type { PageBundle } from "@/lib/data";
 import { compact, num, thDate, thDay, TYPE_LABEL, usd } from "@/lib/format";
@@ -27,7 +27,12 @@ const COLS: { k: SortKey; label: string; optional?: boolean }[] = [
   { k: "comments", label: "คอมเมนต์", optional: true },
   { k: "shares", label: "แชร์", optional: true },
 ];
-const TYPES = ["reel", "photo", "text", "link", "video", "story"] as const;
+/** Filter chips: the three kinds people think in, then the finer post types ("post" = any feed post). */
+const CHIPS = ["all", "reel", "post", "story", "photo", "text", "link", "video"] as const;
+const FEED_POST = new Set(["photo", "text", "link", "other"]);
+const matchType = (chip: string, t: string) => chip === "all" || chip === t || (chip === "post" && FEED_POST.has(t));
+const chipLabel = (c: string) => (c === "all" ? "ทั้งหมด" : c === "post" ? "โพสต์" : TYPE_LABEL[c]);
+const DEFAULT_SORT = "views-desc";
 const PAGE_SIZE = 25;
 // weekday a post was published, in Thai time (0 = Sunday)
 const POST_WD = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์"];
@@ -43,15 +48,43 @@ export function PostsView({ b }: { b: PageBundle }) {
   const win = computeWindow(range.key, firstDay, lastDay, range.pickDay);
   const nos = useMemo(() => postNumbers(b), [b]);
 
-  const [type, setType] = useState<string>("all");
-  const [wd, setWd] = useState<number | null>(null);
+  // Filters, sorting and page live in the URL, so opening a post and coming back (or reloading) keeps them.
+  const type = (CHIPS as readonly string[]).includes(sp.get("type") ?? "") ? sp.get("type")! : "all";
+  const wd = /^[0-6]$/.test(sp.get("pd") ?? "") ? Number(sp.get("pd")) : null;
+  const sortParam = sp.get("sort") ?? DEFAULT_SORT;
+  const sort = useMemo(() => {
+    const [key, dir] = sortParam.split("-");
+    const ok = ["title", "type", "created", ...COLS.map((c) => c.k)].includes(key);
+    return { key: (ok ? key : "views") as SortKey, dir: dir === "asc" ? ("asc" as const) : ("desc" as const) };
+  }, [sortParam]);
+  const more = sp.get("cols") === "1";
+  /** Set (or with null, drop) URL params; anything but a page change goes back to page 1. */
+  const patch = (p: Record<string, string | null>) => {
+    const n = new URLSearchParams(sp.toString());
+    if (!("cols" in p)) n.delete("page");
+    for (const [k, v] of Object.entries(p)) v == null ? n.delete(k) : n.set(k, v);
+    router.replace(n.toString() ? `${pathname}?${n}` : pathname);
+  };
   const [q, setQ] = useState(sp.get("q") ?? "");
-  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "views", dir: "desc" });
-  const [more, setMore] = useState(false);
-  const [page, setPage] = useState(1);
-  useEffect(() => setQ(sp.get("q") ?? ""), [sp]);
-  useEffect(() => setPage(1), [type, wd, q, sort, range.key, range.pickDay]);
-  const pick = (t: string) => { setType(t); progress.pulse(); };
+  const urlQ = sp.get("q") ?? "";
+  useEffect(() => setQ(urlQ), [urlQ]);
+  // the list filters as you type; the URL follows once typing pauses
+  useEffect(() => {
+    if (q === urlQ) return;
+    const t = setTimeout(() => patch({ q: q || null }), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, sp]);
+  const pick = (t: string) => { patch({ type: t === "all" ? null : t }); progress.pulse(); };
+  const here = sp.toString() ? `${pathname}?${sp}` : pathname;
+  useLayoutEffect(() => {
+    const y = postsListScroll(here);
+    if (y != null) window.scrollTo(0, y);
+    // only when the list first appears
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => savePostsList(here), [here]);
+  const leaving = () => savePostsList(here, window.scrollY);
   const scheduled = sp.get("tab") === "scheduled";
   const setTab = (s: boolean) => {
     const n = new URLSearchParams(sp.toString());
@@ -63,13 +96,16 @@ export function PostsView({ b }: { b: PageBundle }) {
   const rows = useMemo(() => buildRows(b, win, lastDay, range.allow), [b, win, lastDay, range.allow]);
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: rows.length };
-    for (const r of rows) c[r.p.type] = (c[r.p.type] ?? 0) + 1;
+    for (const r of rows) {
+      c[r.p.type] = (c[r.p.type] ?? 0) + 1;
+      if (FEED_POST.has(r.p.type)) c.post = (c.post ?? 0) + 1;
+    }
     return c;
   }, [rows]);
 
   const filtered = useMemo(() => {
     const ql = secret ? "" : q.trim().toLowerCase();
-    const list = rows.filter((r) => (type === "all" || r.p.type === type) && (wd == null || postWeekday(r.p.createdTime) === wd)
+    const list = rows.filter((r) => matchType(type, r.p.type) && (wd == null || postWeekday(r.p.createdTime) === wd)
       && (!ql || r.p.message.toLowerCase().includes(ql)));
     const dir = sort.dir === "asc" ? 1 : -1;
     const get = (r: PostRow): number | string => {
@@ -89,11 +125,13 @@ export function PostsView({ b }: { b: PageBundle }) {
   }, [rows, type, wd, q, sort, secret, nos]);
   const wdCounts = useMemo(() => {
     const c = [0, 0, 0, 0, 0, 0, 0];
-    for (const r of rows) if (type === "all" || r.p.type === type) c[postWeekday(r.p.createdTime)]++;
+    for (const r of rows) if (matchType(type, r.p.type)) c[postWeekday(r.p.createdTime)]++;
     return c;
   }, [rows, type]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Number(sp.get("page")) || 1));
+  const setPage = (n: number) => patch({ page: n > 1 ? String(n) : null });
   const view = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const maxViews = Math.max(...filtered.map((r) => r.views), 1);
   const totals = filtered.reduce((t, r) => ({ v: t.v + r.views, r: t.r + r.revenue }), { v: 0, r: 0 });
@@ -103,9 +141,7 @@ export function PostsView({ b }: { b: PageBundle }) {
 
   const clearQ = () => {
     setQ("");
-    const n = new URLSearchParams(sp.toString());
-    n.delete("q");
-    router.replace(n.toString() ? `${pathname}?${n}` : pathname);
+    patch({ q: null });
   };
 
   const cell = (r: PostRow, k: SortKey) => {
@@ -129,7 +165,7 @@ export function PostsView({ b }: { b: PageBundle }) {
     }
   };
   const th = (k: SortKey, label: string, align: "left" | "right" = "right") => (
-    <SortHeader label={label} align={align} active={sort.key === k} dir={sort.dir} onSort={(dir) => setSort({ key: k, dir })} />
+    <SortHeader label={label} align={align} active={sort.key === k} dir={sort.dir} onSort={(dir) => patch({ sort: `${k}-${dir}` === DEFAULT_SORT ? null : `${k}-${dir}` })} />
   );
 
   return (
@@ -159,11 +195,11 @@ export function PostsView({ b }: { b: PageBundle }) {
         {/* toolbar */}
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
           <div className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto px-1">
-            {(["all", ...TYPES] as string[]).filter((t) => t === "all" || counts[t]).map((t) => (
+            {CHIPS.filter((t) => t === "all" || t === type || counts[t]).map((t) => (
               <button key={t} onClick={() => pick(t)}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors ${
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 sm:h-8 rounded-lg px-3 text-[13px] font-medium transition-colors ${
                   type === t ? "bg-text text-bg" : "text-muted hover:bg-hover hover:text-text"}`}>
-                {t === "all" ? "ทั้งหมด" : TYPE_LABEL[t]}
+                {chipLabel(t)}
                 <span className={`num text-xs ${type === t ? "opacity-70" : "text-faint"}`}>{counts[t] ?? 0}</span>
               </button>
             ))}
@@ -177,7 +213,7 @@ export function PostsView({ b }: { b: PageBundle }) {
                 <button className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-text" onClick={clearQ} aria-label="ล้างคำค้น"><X size={14} /></button>
               )}
             </div>
-            <button className={`btn hidden md:inline-flex ${more ? "border-primary/60 bg-primary-soft" : ""}`} onClick={() => setMore((v) => !v)} aria-pressed={more}>
+            <button className={`btn hidden md:inline-flex ${more ? "border-primary/60 bg-primary-soft" : ""}`} onClick={() => patch({ cols: more ? null : "1" })} aria-pressed={more}>
               <Columns3 size={15} />{more ? "คอลัมน์หลัก" : "คอลัมน์เพิ่ม"}
             </button>
           </div>
@@ -188,7 +224,7 @@ export function PostsView({ b }: { b: PageBundle }) {
           <span className="shrink-0 text-xs text-muted">วันที่โพสต์</span>
           <div className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto px-1">
             {[null, 0, 1, 2, 3, 4, 5, 6].map((d) => (
-              <button key={d ?? "all"} onClick={() => { setWd(d); progress.pulse(); }}
+              <button key={d ?? "all"} onClick={() => { patch({ pd: d == null ? null : String(d) }); progress.pulse(); }}
                 className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg px-3 text-[13px] sm:h-7 sm:px-2.5 font-medium transition-colors ${
                   wd === d ? "bg-text text-bg" : "text-muted hover:bg-hover hover:text-text"}`}>
                 {d == null ? "ทุกวัน" : POST_WD[d]}
@@ -206,7 +242,7 @@ export function PostsView({ b }: { b: PageBundle }) {
             <ul className="divide-y divide-line md:hidden">
               {view.map((r) => (
                 <li key={r.key}>
-                  <Link href={`/p/${b.page.id}/post/${r.key}`} className="flex gap-3 p-4 transition-colors hover:bg-hover active:bg-hover">
+                  <Link href={`/p/${b.page.id}/post/${r.key}`} onClick={leaving} className="flex gap-3 p-4 transition-colors hover:bg-hover active:bg-hover">
                     <Thumb src={r.p.picture} type={r.p.type} size={56} />
                     <div className="min-w-0 flex-1">
                       <div className="line-clamp-2 text-sm font-medium leading-snug">{title(r)}</div>
@@ -237,10 +273,10 @@ export function PostsView({ b }: { b: PageBundle }) {
                 </thead>
                 <tbody className="divide-y divide-line">
                   {view.map((r, i) => (
-                    <tr key={r.key} className="group cursor-pointer transition-colors hover:bg-hover" onClick={() => router.push(`/p/${b.page.id}/post/${r.key}`)}>
+                    <tr key={r.key} className="group cursor-pointer transition-colors hover:bg-hover" onClick={() => { leaving(); router.push(`/p/${b.page.id}/post/${r.key}`); }}>
                       <td className="num whitespace-nowrap px-4 py-3 text-xs text-faint">{(page - 1) * PAGE_SIZE + i + 1}</td>
                       <td className="sticky left-0 bg-surface px-3 py-2.5 transition-colors group-hover:bg-hover">
-                        <Link href={`/p/${b.page.id}/post/${r.key}`} className="flex max-w-[380px] items-center gap-3" onClick={(e) => e.stopPropagation()}>
+                        <Link href={`/p/${b.page.id}/post/${r.key}`} className="flex max-w-[380px] items-center gap-3" onClick={(e) => { e.stopPropagation(); leaving(); }}>
                           <Thumb src={r.p.picture} type={r.p.type} size={42} />
                           <div className="min-w-0">
                             <div className="truncate font-medium transition-colors group-hover:text-primary-text">{title(r)}</div>

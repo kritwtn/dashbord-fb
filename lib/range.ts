@@ -59,6 +59,7 @@ export function useRangeParam(lastDay: string) {
       if (patch.r) patch.r === "month" ? next.delete("r") : next.set("r", patch.r);
       if (patch.d) next.set("d", patch.d);
       if (patch.r && patch.r !== "day") next.delete("d");
+      next.delete("page"); // a different range is a different list: back to its first page
       if (patch.w) patch.w === ALL_DAYS ? next.delete("w") : next.set("w", patch.w);
       const qs = next.toString();
       // client-side only: everything is computed from data already loaded

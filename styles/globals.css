@@ -198,7 +198,9 @@ body {
   from { transform: translateX(-100%); }
   to { transform: none; }
 }
-.fade-in { animation: fade-in 260ms ease-out both; }
+/* "backwards", not "both": a transform kept after the animation would make position:fixed children
+   (bottom sheets) stick to the page content instead of the screen */
+.fade-in { animation: fade-in 260ms ease-out backwards; }
 .slide-in { animation: slide-in 200ms ease-out both; }
 @media (prefers-reduced-motion: reduce) {
   .fade-in, .slide-in { animation: none; }

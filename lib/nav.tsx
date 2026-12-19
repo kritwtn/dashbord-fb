@@ -33,3 +33,29 @@ export function lastPath(): string | null {
 export function rememberPath(path: string) {
   try { localStorage.setItem(LAST_KEY, path); } catch { /* storage blocked: just don't remember */ }
 }
+
+/**
+ * The posts list the user last looked at (its URL holds every filter) and how far it was scrolled,
+ * so leaving a post returns to the same spot. Per tab.
+ */
+const LIST_KEY = "postsList";
+type PostsListSpot = { url: string; y?: number };
+function readSpot(): PostsListSpot | null {
+  try { return JSON.parse(sessionStorage.getItem(LIST_KEY) ?? "null"); } catch { return null; }
+}
+function writeSpot(v: PostsListSpot | null) {
+  try { v ? sessionStorage.setItem(LIST_KEY, JSON.stringify(v)) : sessionStorage.removeItem(LIST_KEY); } catch { /* storage blocked */ }
+}
+export const savePostsList = (url: string, y?: number) => writeSpot({ url, y });
+export const forgetPostsList = () => writeSpot(null);
+/** Where "back to all posts" leads for a page. */
+export function postsListHref(pageId: string) {
+  const base = `/p/${pageId}/posts`;
+  const url = readSpot()?.url;
+  return url && url.split("?")[0] === base ? url : base;
+}
+/** Scroll offset to restore if `url` is the list the user left; null otherwise. */
+export function postsListScroll(url: string) {
+  const s = readSpot();
+  return s?.url === url && s.y != null ? s.y : null;
+}

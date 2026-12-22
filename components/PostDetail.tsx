@@ -1,3 +1,5 @@
+import { AiLabelToggle } from "./AiLabel";
+import { safeKey } from "@/lib/store";
 import { useState } from "react";
 import { ArrowLeft, CalendarDays, CircleDollarSign, Clock, ExternalLink, Eye, Maximize2, Minimize2, UserPlus } from "lucide-react";
 import Link, { postsListHref } from "@/lib/nav";
@@ -31,12 +33,13 @@ const fmt = (k: keyof Metrics, v: number | undefined) =>
   v == null || Number.isNaN(v) ? null : k === "revenue" ? usd(v) : k === "avgWatchMs" ? `${(v / 1000).toFixed(1)}` : num(v);
 
 export function PostDetail(props: {
-  pageId: string; pageName: string; pageIndex: number; post: PostInfo; latest: Metrics | null;
+  pageId: string; pageName: string; pageIndex: number; post: PostInfo; aiLabel: boolean; latest: Metrics | null;
   daily: Record<string, PostDay>; snapshots: { sync: SyncRun; m: Metrics }[]; postNo: number;
 }) {
   const { post, latest, daily, snapshots } = props;
   const { on: secret } = useSecret();
   const [showAll, setShowAll] = useState(false);
+  const [ai, setAi] = useState(props.aiLabel);
   const days = Object.keys(daily).sort();
   let cum = 0;
   const data = days.length
@@ -72,6 +75,7 @@ export function PostDetail(props: {
                   </div>
                 </div>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
+                  <AiLabelToggle pageId={props.pageId} postKey={safeKey(post.id)} on={ai} onChange={setAi} />
                   <ThaiTime />
                   <span className="badge bg-surface text-muted"><Clock size={12} />{ageLabel(post.createdTime)}ที่แล้ว</span>
                 </div>

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Outlet, useLocation, useOutletContext, useParams } from "react-router-dom";
 import { AppShell } from "@/components/AppShell";
+import { AiLabelView } from "@/components/AiLabelView";
 import { AudienceView } from "@/components/AudienceView";
 import { DailyView } from "@/components/DailyView";
 import { TiersView } from "@/components/TiersView";
@@ -68,7 +69,7 @@ export function PostPage() {
   if (!data) return <PageSkeleton />;
   return (
     <PostDetail pageId={pageId} pageName={data.page?.name ?? ""} pageIndex={pageIndex}
-      post={data.post} latest={data.latest} daily={data.daily} snapshots={data.snapshots} postNo={data.postNo} />
+      post={data.post} aiLabel={data.aiLabel} latest={data.latest} daily={data.daily} snapshots={data.snapshots} postNo={data.postNo} />
   );
 }
 
@@ -103,4 +104,12 @@ export function TimingPage() {
   if (error) return <Failed error={error} />;
   if (!data) return <PageSkeleton />;
   return <TimingView key={pageId} b={data} />;
+}
+
+export function AiLabelPage() {
+  const { pageId = "" } = useParams();
+  const { data, error } = useData(() => loadPage(pageId), [pageId]);
+  if (error) return <Failed error={error} />;
+  if (!data) return <PageSkeleton />;
+  return <AiLabelView key={pageId} b={data} />;
 }

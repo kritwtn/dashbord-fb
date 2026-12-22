@@ -1,5 +1,5 @@
 import {
-  Bell, CalendarDays, ChartNoAxesColumn, ChevronDown, Clock, Eye, EyeOff, Globe2, History, LayoutDashboard, ListVideo, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, X,
+  Bell, CalendarDays, ChartNoAxesColumn, Sparkles, ChevronDown, Clock, Eye, EyeOff, Globe2, History, LayoutDashboard, ListVideo, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, X,
 } from "lucide-react";
 import Link from "@/lib/nav";
 import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
@@ -97,6 +97,7 @@ export function AppShell({ pages, pageId, email, syncs, children }: Props) {
     { href: `/p/${pageId}/daily`, label: "ยอดรายวัน", icon: CalendarDays, active: pathname.startsWith(`/p/${pageId}/daily`) },
     { href: `/p/${pageId}/posts`, label: "โพสต์ทั้งหมด", icon: ListVideo, active: pathname.startsWith(`/p/${pageId}/post`) },
     { href: `/p/${pageId}/tiers`, label: "แยกตามยอดวิว", icon: ChartNoAxesColumn, active: pathname.startsWith(`/p/${pageId}/tiers`) },
+    { href: `/p/${pageId}/ai`, label: "ป้าย AI", icon: Sparkles, active: pathname.startsWith(`/p/${pageId}/ai`) },
     { href: `/p/${pageId}/timing`, label: "เวลาโพสต์", icon: Clock, active: pathname.startsWith(`/p/${pageId}/timing`) },
     { href: `/p/${pageId}/audience`, label: "ผู้ติดตาม", icon: Globe2, active: pathname.startsWith(`/p/${pageId}/audience`) },
   ];
@@ -155,7 +156,7 @@ export function AppShell({ pages, pageId, email, syncs, children }: Props) {
         {pages.map((p, i) => {
           const active = p.id === pageId;
           const rest = pathname.replace(`/p/${pageId}`, "");
-          const sub = ["/posts", "/audience", "/timing", "/daily", "/tiers"].find((x) => rest.startsWith(x)) ?? "";
+          const sub = ["/posts", "/audience", "/timing", "/daily", "/tiers", "/ai"].find((x) => rest.startsWith(x)) ?? "";
           const name = maskPage(secret, p.name, i);
           return mini ? (
             <Link key={p.id} href={`/p/${p.id}${sub}${qs}`} title={name} aria-current={active ? "page" : undefined}

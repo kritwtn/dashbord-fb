@@ -18,17 +18,26 @@ export type PageBundle = {
   lastSync?: SyncRun;
   postDaily: Record<string, Record<string, PostDay>>;
   pageDaily: Record<string, PageDay>;
+  /** posts marked as "AI label turned on in Facebook" (our own record; Facebook doesn't expose it) */
+  aiLabel: AiLabels;
 };
+
+export type AiLabels = Record<string, { on: true; at: number }>;
+/** Record whether the AI label was turned on for a post. One value per post: a change overwrites it. */
+export async function setAiLabel(pageId: string, postKey: string, on: boolean) {
+  await db().ref().update({ [`aiLabel/${pageId}/${postKey}`]: on ? { on: true, at: Date.now() } : null });
+}
 
 export async function loadPage(pageId: string): Promise<PageBundle | null> {
   const r = (p: string) => db().ref(p);
-  const [page, posts, latest, postDaily, pageDaily, syncs] = await Promise.all([
+  const [page, posts, latest, postDaily, pageDaily, syncs, aiLabel] = await Promise.all([
     r(`pages/${pageId}`).get(),
     r(`posts/${pageId}`).get(),
     r(`latest/${pageId}`).get(),
     r(`postDaily/${pageId}`).get(),
     r(`pageDaily/${pageId}`).get(),
     r(`syncs/${pageId}`).orderByKey().limitToLast(40).get(),
+    r(`aiLabel/${pageId}`).get(),
   ]);
   if (!page.exists()) return null;
   const all = Object.values<SyncRun>(syncs.val() ?? {}).sort((a, b) => a.at - b.at);
@@ -46,17 +55,19 @@ export async function loadPage(pageId: string): Promise<PageBundle | null> {
     lastSync,
     postDaily: postDaily.val() ?? {},
     pageDaily: pageDaily.val() ?? {},
+    aiLabel: aiLabel.val() ?? {},
   };
 }
 
 export async function loadPost(pageId: string, postKey: string) {
   const r = (p: string) => db().ref(p);
-  const [page, all, latest, daily, syncs] = await Promise.all([
+  const [page, all, latest, daily, syncs, ai] = await Promise.all([
     r(`pages/${pageId}`).get(),
     r(`posts/${pageId}`).get(),
     r(`latest/${pageId}/${postKey}`).get(),
     r(`postDaily/${pageId}/${postKey}`).get(),
     r(`syncs/${pageId}`).orderByKey().limitToLast(60).get(),
+    r(`aiLabel/${pageId}/${postKey}`).get(),
   ]);
   const posts: Record<string, PostInfo> = all.val() ?? {};
   const post = posts[postKey];
@@ -73,6 +84,7 @@ export async function loadPost(pageId: string, postKey: string) {
     postNo,
     latest: latest.val() as Latest | null,
     daily: (daily.val() ?? {}) as Record<string, PostDay>,
+    aiLabel: !!ai.val()?.on,
     snapshots: snaps.filter((s) => s.m) as { sync: SyncRun; m: Metrics }[],
   };
 }

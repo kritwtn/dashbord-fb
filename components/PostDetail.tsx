@@ -1,5 +1,4 @@
 import { AiLabelToggle } from "./AiLabel";
-import { safeKey } from "@/lib/store";
 import { useState } from "react";
 import { ArrowLeft, CalendarDays, CircleDollarSign, Clock, ExternalLink, Eye, Maximize2, Minimize2, UserPlus } from "lucide-react";
 import Link, { postsListHref } from "@/lib/nav";
@@ -75,7 +74,7 @@ export function PostDetail(props: {
                   </div>
                 </div>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <AiLabelToggle pageId={props.pageId} postKey={safeKey(post.id)} on={ai} onChange={setAi} />
+                  <AiLabelToggle pageId={props.pageId} postId={post.id} on={ai} onChange={setAi} />
                   <ThaiTime />
                   <span className="badge bg-surface text-muted"><Clock size={12} />{ageLabel(post.createdTime)}ที่แล้ว</span>
                 </div>

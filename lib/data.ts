@@ -1,5 +1,6 @@
 import { metaDayStart } from "./format";
-import { db } from "./store";
+import { setFbAiLabel } from "./fb";
+import { db, safeKey } from "./store";
 import { lastPerSnap, snapKey, type Metrics, type PageDay, type PageInfo, type PostDay, type PostInfo, type SyncRun } from "./types";
 
 export async function listPages(): Promise<PageInfo[]> {
@@ -23,9 +24,18 @@ export type PageBundle = {
 };
 
 export type AiLabels = Record<string, { on: true; at: number }>;
-/** Record whether the AI label was turned on for a post. One value per post: a change overwrites it. */
-export async function setAiLabel(pageId: string, postKey: string, on: boolean) {
-  await db().ref().update({ [`aiLabel/${pageId}/${postKey}`]: on ? { on: true, at: Date.now() } : null });
+/**
+ * Turn the AI label on/off in Facebook for these posts (full Graph ids), then record the result for the
+ * ones Facebook accepted (our record is the only way to see the state: Graph can't read it back).
+ * One value per post: a change overwrites it.
+ */
+export async function setAiLabels(pageId: string, postIds: string[], on: boolean) {
+  const res = await setFbAiLabel(pageId, postIds, on);
+  if (res.ok.length) {
+    const at = Date.now();
+    await db().ref().update(Object.fromEntries(res.ok.map((id) => [`aiLabel/${pageId}/${safeKey(id)}`, on ? { on: true, at } : null])));
+  }
+  return res;
 }
 
 export async function loadPage(pageId: string): Promise<PageBundle | null> {

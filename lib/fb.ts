@@ -518,3 +518,32 @@ export async function fetchScheduled(pageId: string): Promise<{ items: Scheduled
   });
   return { items: [...byId.values()].sort((a, b) => a.at.localeCompare(b.at)), failed };
 }
+
+// ---------- AI label ----------
+
+/**
+ * Turn Facebook's "AI info" label on or off for page posts (Reels included). Graph only supports this
+ * from v27, and only as a write: the label can't be read back, so the caller keeps its own record.
+ * Runs a few requests at a time; returns which posts Facebook accepted.
+ */
+export async function setFbAiLabel(pageId: string, postIds: string[], on: boolean) {
+  const token = await pageToken(pageId);
+  const ok: string[] = [];
+  const failed: { id: string; message: string }[] = [];
+  const queue = [...postIds];
+  const worker = async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) {
+      try {
+        const body = new URLSearchParams({ is_ai_generated: String(on), access_token: token });
+        const res = await fetch(`https://graph.facebook.com/v27.0/${id}`, { method: "POST", body, cache: "no-store" });
+        const json = await res.json();
+        if (json.success) ok.push(id);
+        else failed.push({ id, message: json.error ? `FB ${json.error.code}: ${json.error.message}` : "Facebook ไม่ตอบรับ" });
+      } catch (e: any) {
+        failed.push({ id, message: e?.message ?? String(e) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, postIds.length) }, worker));
+  return { ok, failed };
+}

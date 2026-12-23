@@ -71,7 +71,8 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   // rows ticked on this visit stay in the list, so a mis-tap can be undone right there
   const [touched, setTouched] = useState<Set<string>>(new Set());
 
-  const when = (["all", ...BUCKETS.map(([k]) => k)] as string[]).find((k) => k === sp.get("when")) ?? "upcoming";
+  // events that are over drop out of the page (kept in the database so the 12-hour search won't add them again)
+  const when = (BUCKETS.map(([k]) => k) as string[]).find((k) => k !== "past" && k === sp.get("when")) ?? "upcoming";
   const cat = RADAR_CATS.some(([c]) => c === sp.get("cat")) ? sp.get("cat")! : "all";
   const vis = (["yes", "some", "no"] as const).find((v) => v === sp.get("th")) ?? "all";
   const visOk = (t: RadarItem["thai"]) => vis === "all" || (vis === "some" ? t !== "no" : t === vis);
@@ -100,7 +101,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
   const needle = q.trim().toLowerCase();
   const list = base
-    .filter(({ b }) => (when === "all" ? true : when === "upcoming" ? b !== "past" : b === when))
+    .filter(({ b }) => b !== "past" && (when === "upcoming" || b === when))
     .filter(({ it }) => !needle || [it.title, it.place, it.why, it.hook, it.note].some((s) => s?.toLowerCase().includes(needle)))
     .sort((x, y) => {
       const d = sortDir === "asc" ? 1 : -1;
@@ -192,8 +193,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
           </div>
           <select className="input" value={when} onChange={(e) => patch({ when: e.target.value === "upcoming" ? null : e.target.value })} aria-label="ช่วงเวลา">
             <option value="upcoming">ยังไม่ถึง/กำลังเกิด</option>
-            {BUCKETS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-            <option value="all">ทุกช่วง (รวมที่ผ่านไปแล้ว)</option>
+            {BUCKETS.filter(([k]) => k !== "past").map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </select>
           <select className="input" value={vis} onChange={(e) => patch({ th: e.target.value === "all" ? null : e.target.value })} aria-label="เห็นในไทย">
             <option value="all">ไทยเห็น/ไม่เห็น: ทั้งหมด</option>

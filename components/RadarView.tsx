@@ -65,6 +65,8 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
 
   const when = (["all", ...BUCKETS.map(([k]) => k)] as string[]).find((k) => k === sp.get("when")) ?? "upcoming";
   const cat = RADAR_CATS.some(([c]) => c === sp.get("cat")) ? sp.get("cat")! : "all";
+  const vis = (["yes", "some", "no"] as const).find((v) => v === sp.get("th")) ?? "all";
+  const visOk = (t: RadarItem["thai"]) => vis === "all" || (vis === "some" ? t !== "no" : t === vis);
   const stage = STAGES_FILTER.some(([s]) => s === sp.get("stage")) ? sp.get("stage")! : "open";
   const urlQ = sp.get("q") ?? "";
   const [q, setQ] = useState(urlQ);
@@ -86,7 +88,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
 
   const withBucket = useMemo(() => items.map((it) => ({ it, b: bucketOf(it, today), s: scoreOf(it) })), [items, today]);
   const stageOk = (s: RadarStage) => stage === "all" || (stage === "open" ? s === "idea" || s === "making" : s === stage);
-  const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat));
+  const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat) && visOk(it.thai));
   const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
   const needle = q.trim().toLowerCase();
   const list = base
@@ -136,7 +138,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
     <SortHeader label={label} align={align} active={sortKey === k} dir={sortDir}
       onSort={(dir) => patch({ sort: `${k}-${dir}` === "score-desc" ? null : `${k}-${dir}` })} />
   );
-  const filtered = when !== "upcoming" || cat !== "all" || stage !== "open" || !!q;
+  const filtered = when !== "upcoming" || vis !== "all" || cat !== "all" || stage !== "open" || !!q;
 
   return (
     <div className="fade-in mx-auto max-w-[1280px] space-y-5 px-4 pb-12 pt-6 sm:px-6">
@@ -185,7 +187,13 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
             {BUCKETS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             <option value="all">ทุกช่วง (รวมที่ผ่านไปแล้ว)</option>
           </select>
-          {filtered && <button className="text-sm font-medium text-muted hover:text-text" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null }); }}>ล้างตัวกรอง</button>}
+          <select className="input" value={vis} onChange={(e) => patch({ th: e.target.value === "all" ? null : e.target.value })} aria-label="เห็นในไทย">
+            <option value="all">ไทยเห็น/ไม่เห็น: ทั้งหมด</option>
+            <option value="yes">เห็นในไทย</option>
+            <option value="some">เห็นในไทยได้บ้าง (รวมบางส่วน)</option>
+            <option value="no">ไม่เห็นในไทย</option>
+          </select>
+          {filtered && <button className="text-sm font-medium text-muted hover:text-text" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null }); }}>ล้างตัวกรอง</button>}
           <span className="ml-auto text-sm text-muted"><b className="num text-text">{list.length}</b> หัวข้อ</span>
         </div>
 

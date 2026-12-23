@@ -1,0 +1,373 @@
+import { ExternalLink, Plus, Radar, Search, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { num } from "@/lib/format";
+import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
+import {
+  BUCKETS, bucketOf, daysUntil, deleteRadar, newRadarId, RADAR_CATS, RADAR_STAGES, saveRadar, SCORE_KEYS, scoreOf, thaiToday,
+  type Bucket, type RadarItem, type RadarStage,
+} from "@/lib/radar";
+import { Drawer } from "./Drawer";
+import { useToast } from "./Toast";
+import { progress } from "./TopProgress";
+import { EmptyState, SortHeader } from "./ui";
+
+/** "24 ธ.ค. 69" (Thai calendar year, short) */
+const thDay = (day: string) =>
+  new Date(day + "T00:00:00Z").toLocaleDateString("th-TH", { timeZone: "UTC", day: "numeric", month: "short", year: "2-digit" });
+const CAT = Object.fromEntries(RADAR_CATS) as Record<string, string>;
+const STAGE = Object.fromEntries(RADAR_STAGES) as Record<string, string>;
+const BUCKET = Object.fromEntries(BUCKETS.map(([k, l, h]) => [k, { label: l, hint: h }])) as Record<Bucket, { label: string; hint: string }>;
+const THAI = { yes: "เห็นในไทย", partial: "เห็นบางส่วน", no: "ไม่เห็นในไทย" } as const;
+const BUCKET_STYLE: Record<Bucket, string> = {
+  now: "bg-primary text-primary-ink",
+  soon: "bg-primary-soft text-primary-text",
+  plan: "bg-subtle text-text",
+  watch: "bg-subtle text-muted",
+  later: "bg-subtle text-faint",
+  past: "bg-subtle text-faint line-through",
+};
+const STAGES_FILTER = [["open", "ยังไม่โพสต์"], ["posted", "โพสต์แล้ว"], ["skip", "ข้าม"], ["all", "ทั้งหมด"]] as const;
+type SortKey = "date" | "score" | "title" | "post";
+
+const blank = (): RadarItem => ({
+  id: newRadarId(), title: "", cat: "astro", date: thaiToday(), place: "", thai: "no", confirmed: true,
+  scores: { visual: 5, rarity: 5, curiosity: 5, viral: 5, map: 5, timely: 5 }, stage: "idea", leadDays: 3,
+  createdAt: Date.now(), updatedAt: Date.now(),
+});
+
+const whenLabel = (it: RadarItem, today: string) => {
+  const d = daysUntil(it.date, today);
+  const end = daysUntil(it.dateEnd || it.date, today);
+  if (d > 1) return `อีก ${num(d)} วัน`;
+  if (d === 1) return "พรุ่งนี้";
+  if (d === 0) return "วันนี้";
+  return end >= 0 ? "กำลังเกิดอยู่" : `ผ่านมา ${num(-end)} วัน`;
+};
+const dateText = (it: RadarItem) => (it.dateEnd && it.dateEnd !== it.date ? `${thDay(it.date)} – ${thDay(it.dateEnd)}` : thDay(it.date));
+/** day the clip should be out by */
+const postBy = (it: RadarItem) => {
+  const d = new Date(`${it.date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - (it.leadDays ?? 0));
+  return d.toISOString().slice(0, 10);
+};
+
+/** Upcoming natural phenomena saved as clip ideas, ranked by score and urgency. */
+export function RadarView({ items: initial }: { items: RadarItem[] }) {
+  const sp = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const toast = useToast();
+  const today = thaiToday();
+  const [items, setItems] = useState(initial);
+  const [edit, setEdit] = useState<RadarItem | null>(null);
+
+  const when = (["all", ...BUCKETS.map(([k]) => k)] as string[]).find((k) => k === sp.get("when")) ?? "upcoming";
+  const cat = RADAR_CATS.some(([c]) => c === sp.get("cat")) ? sp.get("cat")! : "all";
+  const stage = STAGES_FILTER.some(([s]) => s === sp.get("stage")) ? sp.get("stage")! : "open";
+  const urlQ = sp.get("q") ?? "";
+  const [q, setQ] = useState(urlQ);
+  useEffect(() => setQ(urlQ), [urlQ]);
+  const [sortKey, sortDir] = (sp.get("sort") ?? "score-desc").split("-") as [SortKey, "asc" | "desc"];
+  const patch = (p: Record<string, string | null>) => {
+    const n = new URLSearchParams(sp.toString());
+    for (const [k, v] of Object.entries(p)) v == null ? n.delete(k) : n.set(k, v);
+    router.replace(n.toString() ? `${pathname}?${n}` : pathname);
+    progress.pulse();
+  };
+  useEffect(() => {
+    if (q === urlQ) return;
+    const t = setTimeout(() => patch({ q: q || null }), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+
+  const withBucket = useMemo(() => items.map((it) => ({ it, b: bucketOf(it, today), s: scoreOf(it) })), [items, today]);
+  const stageOk = (s: RadarStage) => stage === "all" || (stage === "open" ? s === "idea" || s === "making" : s === stage);
+  const base = withBucket.filter(({ it }) => stageOk(it.stage) && (cat === "all" || it.cat === cat));
+  const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
+  const needle = q.trim().toLowerCase();
+  const list = base
+    .filter(({ b }) => (when === "all" ? true : when === "upcoming" ? b !== "past" : b === when))
+    .filter(({ it }) => !needle || [it.title, it.place, it.why, it.hook, it.note].some((s) => s?.toLowerCase().includes(needle)))
+    .sort((x, y) => {
+      const d = sortDir === "asc" ? 1 : -1;
+      if (sortKey === "score") return (x.s - y.s) * d || x.it.date.localeCompare(y.it.date);
+      if (sortKey === "title") return x.it.title.localeCompare(y.it.title, "th") * d;
+      if (sortKey === "post") return postBy(x.it).localeCompare(postBy(y.it)) * d;
+      return x.it.date.localeCompare(y.it.date) * d;
+    });
+
+  const persist = async (it: RadarItem) => {
+    const prev = items;
+    setItems((xs) => (xs.some((x) => x.id === it.id) ? xs.map((x) => (x.id === it.id ? it : x)) : [...xs, it]));
+    try {
+      await saveRadar(it);
+    } catch (e: any) {
+      setItems(prev);
+      toast({ kind: "error", title: "บันทึกไม่สำเร็จ", detail: e.message });
+      throw e;
+    }
+  };
+  const setStage = (it: RadarItem, s: RadarStage) => persist({ ...it, stage: s, updatedAt: Date.now() }).catch(() => {});
+  const remove = async (it: RadarItem) => {
+    if (!confirm(`ลบ "${it.title}" ?`)) return;
+    try {
+      await deleteRadar(it.id);
+      setItems((xs) => xs.filter((x) => x.id !== it.id));
+      setEdit(null);
+      toast({ kind: "success", title: "ลบหัวข้อแล้ว" });
+    } catch (e: any) {
+      toast({ kind: "error", title: "ลบไม่สำเร็จ", detail: e.message });
+    }
+  };
+
+  const th = (k: SortKey, label: string, align: "left" | "right" = "left") => (
+    <SortHeader label={label} align={align} active={sortKey === k} dir={sortDir}
+      onSort={(dir) => patch({ sort: `${k}-${dir}` === "score-desc" ? null : `${k}-${dir}` })} />
+  );
+  const filtered = when !== "upcoming" || cat !== "all" || stage !== "open" || !!q;
+
+  return (
+    <div className="fade-in mx-auto max-w-[1280px] space-y-5 px-4 pb-12 pt-6 sm:px-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">เรดาร์หัวข้อ</h1>
+          <p className="mt-1 text-sm text-muted">ปรากฏการณ์ธรรมชาติที่กำลังจะเกิด เก็บไว้ทำคลิปล่วงหน้า · วันเวลาเป็นเวลาไทย · ใช้ร่วมกันทุกเพจ</p>
+        </div>
+        <button className="btn btn-primary h-10" onClick={() => setEdit(blank())}><Plus size={16} />เพิ่มหัวข้อ</button>
+      </div>
+
+      {/* urgency buckets double as the time filter */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {BUCKETS.filter(([k]) => k !== "past").map(([k, label, hint]) => (
+          <button key={k} onClick={() => patch({ when: when === k ? null : k })}
+            className={`card px-4 py-3 text-left transition-colors ${when === k ? "ring-2 ring-primary" : "hover:bg-hover"}`}>
+            <div className="text-xs text-muted">{label}{hint && ` · ${hint}`}</div>
+            <div className="num mt-0.5 text-2xl font-semibold">{counts[k]}</div>
+          </button>
+        ))}
+      </div>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <div className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto px-1">
+            {[["all", "ทุกหมวด"] as const, ...RADAR_CATS].map(([c, label]) => (
+              <button key={c} onClick={() => patch({ cat: c === "all" ? null : c })}
+                className={`inline-flex h-9 shrink-0 items-center rounded-lg px-3 text-[13px] font-medium transition-colors sm:h-8 ${
+                  cat === c ? "bg-text text-bg" : "text-muted hover:bg-hover hover:text-text"}`}>{label}</button>
+            ))}
+          </div>
+          <div className="seg ml-auto" aria-label="สถานะงาน">
+            {STAGES_FILTER.map(([s, label]) => (
+              <button key={s} data-active={stage === s} onClick={() => patch({ stage: s === "open" ? null : s })}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
+            <input className="input w-full pl-9 pr-8" placeholder="ค้นหาเหตุการณ์ สถานที่ hook…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหา" />
+            {q && <button className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-text" onClick={() => { setQ(""); patch({ q: null }); }} aria-label="ล้างคำค้น"><X size={14} /></button>}
+          </div>
+          <select className="input" value={when} onChange={(e) => patch({ when: e.target.value === "upcoming" ? null : e.target.value })} aria-label="ช่วงเวลา">
+            <option value="upcoming">ยังไม่ถึง/กำลังเกิด</option>
+            {BUCKETS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            <option value="all">ทุกช่วง (รวมที่ผ่านไปแล้ว)</option>
+          </select>
+          {filtered && <button className="text-sm font-medium text-muted hover:text-text" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null }); }}>ล้างตัวกรอง</button>}
+          <span className="ml-auto text-sm text-muted"><b className="num text-text">{list.length}</b> หัวข้อ</span>
+        </div>
+
+        {!list.length ? (
+          <EmptyState title="ไม่มีหัวข้อในรายการนี้" hint="กด “เพิ่มหัวข้อ” เพื่อบันทึกเหตุการณ์ใหม่" />
+        ) : (
+          <>
+            <ul className="divide-y divide-line md:hidden">
+              {list.map(({ it, b, s }) => (
+                <li key={it.id} className="p-4" onClick={() => setEdit(it)}>
+                  <div className="flex items-start gap-3">
+                    <Score s={s} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium leading-snug">{it.title}</div>
+                      <div className="mt-0.5 text-xs text-muted">{it.place}</div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className={`badge ${BUCKET_STYLE[b]}`}>{whenLabel(it, today)}</span>
+                        <span className="text-muted">{dateText(it)}</span>
+                        {!it.confirmed && <span className="badge bg-subtle text-muted">คาดการณ์</span>}
+                      </div>
+                      <div className="mt-1 text-xs text-muted">ควรโพสต์ภายใน {thDay(postBy(it))} · {THAI[it.thai]}</div>
+                    </div>
+                    <StageSelect v={it.stage} onChange={(v) => setStage(it, v)} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-sm">
+                <thead className="bg-subtle text-xs font-medium text-muted">
+                  <tr className="border-b border-line">
+                    <th className="w-16 px-4 py-3 text-left">{th("score", "คะแนน")}</th>
+                    <th className="min-w-[260px] px-3 py-3 text-left">{th("title", "เหตุการณ์")}</th>
+                    <th className="px-3 py-3 text-left">{th("date", "วันที่เกิด (ไทย)")}</th>
+                    <th className="px-3 py-3 text-left">{th("post", "ควรโพสต์ภายใน")}</th>
+                    <th className="px-3 py-3 text-left font-medium">หมวด</th>
+                    <th className="px-3 py-3 text-left font-medium">ไทย</th>
+                    <th className="px-3 py-3 text-left font-medium">สถานะงาน</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {list.map(({ it, b, s }) => (
+                    <tr key={it.id} onClick={() => setEdit(it)} className="group cursor-pointer transition-colors hover:bg-hover">
+                      <td className="px-4 py-2.5"><Score s={s} /></td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-medium transition-colors group-hover:text-primary-text">{it.title}</div>
+                        <div className="mt-0.5 max-w-[420px] truncate text-xs text-muted">{it.place}</div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        <div>{dateText(it)}</div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs">
+                          <span className={`badge ${BUCKET_STYLE[b]}`}>{whenLabel(it, today)}</span>
+                          {!it.confirmed && <span className="badge bg-subtle text-muted">คาดการณ์</span>}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-muted">{thDay(postBy(it))}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-muted">{CAT[it.cat]}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-muted">{THAI[it.thai]}</td>
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}><StageSelect v={it.stage} onChange={(v) => setStage(it, v)} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+
+      {edit && <Editor key={edit.id} item={edit} isNew={!items.some((x) => x.id === edit.id)} onClose={() => setEdit(null)}
+        onSave={async (it) => { await persist(it); setEdit(null); toast({ kind: "success", title: "บันทึกหัวข้อแล้ว" }); }}
+        onDelete={remove} />}
+    </div>
+  );
+}
+
+const Score = ({ s }: { s: number }) => (
+  <span className={`num inline-flex h-9 w-11 items-center justify-center rounded-lg text-sm font-semibold ${
+    s >= 8 ? "bg-primary text-primary-ink" : s >= 6.5 ? "bg-primary-soft text-primary-text" : "bg-subtle text-muted"}`}>{s.toFixed(1)}</span>
+);
+
+const StageSelect = ({ v, onChange }: { v: RadarStage; onChange: (v: RadarStage) => void }) => (
+  <select className="input h-8 py-0 text-[13px]" value={v} onClick={(e) => e.stopPropagation()} onChange={(e) => onChange(e.target.value as RadarStage)} aria-label="สถานะงาน">
+    {RADAR_STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+  </select>
+);
+
+const Field = ({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) => (
+  <label className={`block ${wide ? "col-span-2" : ""}`}>
+    <span className="mb-1 block text-xs font-medium text-muted">{label}</span>
+    {children}
+  </label>
+);
+
+function Editor({ item, isNew, onClose, onSave, onDelete }: {
+  item: RadarItem; isNew: boolean; onClose: () => void; onSave: (it: RadarItem) => Promise<void>; onDelete: (it: RadarItem) => void;
+}) {
+  const [f, setF] = useState(item);
+  const [src, setSrc] = useState((item.sources ?? []).map((s) => `${s.name} | ${s.url}`).join("\n"));
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof RadarItem>(k: K, v: RadarItem[K]) => setF((x) => ({ ...x, [k]: v }));
+  const text = (k: "title" | "place" | "time" | "thaiNote" | "freq" | "media" | "confirmNote", label: string, wide = true) => (
+    <Field label={label} wide={wide}><input className="input w-full" value={(f[k] as string) ?? ""} onChange={(e) => set(k, e.target.value)} /></Field>
+  );
+  const area = (k: "why" | "hook" | "note", label: string) => (
+    <Field label={label} wide><textarea className="input min-h-[72px] w-full py-2" value={f[k] ?? ""} onChange={(e) => set(k, e.target.value)} /></Field>
+  );
+  const save = async () => {
+    if (!f.title.trim() || !f.date) return;
+    const sources = src.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [a, b] = l.includes("|") ? l.split("|").map((s) => s.trim()) : [l, l];
+      return { name: a || b, url: b };
+    });
+    setBusy(true);
+    try { await onSave({ ...f, title: f.title.trim(), sources, dateEnd: f.dateEnd || undefined, updatedAt: Date.now() }); } catch { setBusy(false); }
+  };
+  const links = (item.sources ?? []).filter((s) => /^https?:\/\//.test(s.url));
+
+  return (
+    <Drawer open onClose={onClose} title={isNew ? "เพิ่มหัวข้อ" : f.title || "หัวข้อ"} icon={<Radar size={18} className="mt-0.5 text-primary" />}
+      subtitle={isNew ? "บันทึกเหตุการณ์ที่จะเอาไปทำคลิป" : `คะแนนรวม ${scoreOf(f).toFixed(1)} / 10`}
+      footer={
+        <div className="flex items-center gap-2">
+          {!isNew && <button className="btn btn-icon h-10 w-10 text-down" onClick={() => onDelete(item)} aria-label="ลบหัวข้อ" title="ลบหัวข้อ"><Trash2 size={16} /></button>}
+          <button className="btn ml-auto h-10" onClick={onClose}>ยกเลิก</button>
+          <button className="btn btn-primary h-10" disabled={busy || !f.title.trim() || !f.date} onClick={save}>{busy ? "กำลังบันทึก…" : "บันทึก"}</button>
+        </div>
+      }>
+      <div className="space-y-5 p-5">
+        {!isNew && links.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {links.map((s) => (
+              <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="btn h-8 text-xs"><ExternalLink size={13} />{s.name}</a>
+            ))}
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          {text("title", "ชื่อเหตุการณ์")}
+          <Field label="หมวด">
+            <select className="input w-full" value={f.cat} onChange={(e) => set("cat", e.target.value as RadarItem["cat"])}>
+              {RADAR_CATS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="สถานะงาน">
+            <select className="input w-full" value={f.stage} onChange={(e) => set("stage", e.target.value as RadarStage)}>
+              {RADAR_STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="วันที่เริ่ม (ไทย)"><input type="date" className="input w-full" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
+          <Field label="ถึงวันที่ (ถ้าเป็นช่วง)"><input type="date" className="input w-full" value={f.dateEnd ?? ""} onChange={(e) => set("dateEnd", e.target.value)} /></Field>
+          {text("time", "เวลา (เวลาไทย UTC+7)")}
+          {text("place", "สถานที่ / ประเทศ")}
+          <Field label="เห็นจากไทยไหม">
+            <select className="input w-full" value={f.thai} onChange={(e) => set("thai", e.target.value as RadarItem["thai"])}>
+              {Object.entries(THAI).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="ควรโพสต์ก่อนกี่วัน">
+            <input type="number" min={0} className="input w-full" value={f.leadDays ?? 0} onChange={(e) => set("leadDays", Math.max(0, Number(e.target.value) || 0))} />
+          </Field>
+          {text("thaiNote", "รายละเอียดการมองเห็นในไทย")}
+          {text("freq", "เกิดบ่อยแค่ไหน")}
+          <Field label="สถานะวันที่" wide>
+            <div className="seg">
+              <button type="button" data-active={f.confirmed} onClick={() => set("confirmed", true)}>ยืนยันแล้ว</button>
+              <button type="button" data-active={!f.confirmed} onClick={() => set("confirmed", false)}>คาดการณ์ / ยังไม่ยืนยัน</button>
+            </div>
+          </Field>
+          {text("confirmNote", "หมายเหตุความน่าเชื่อถือ")}
+          {area("why", "ทำไมน่าสนใจ")}
+          {text("media", "ภาพ/วิดีโอจริงหาได้จากไหน")}
+          {area("hook", "Hook / ชื่อคลิป")}
+          {area("note", "โน้ต")}
+          <Field label="แหล่งอ้างอิง (บรรทัดละ 1: ชื่อ | URL)" wide>
+            <textarea className="input min-h-[72px] w-full py-2 font-mono text-xs" value={src} onChange={(e) => setSrc(e.target.value)} />
+          </Field>
+        </div>
+        <div>
+          <div className="mb-2 flex items-baseline justify-between">
+            <span className="text-xs font-medium text-muted">คะแนน 1–10</span>
+            <span className="text-sm">รวม <b className="num">{scoreOf(f).toFixed(1)}</b></span>
+          </div>
+          <div className="space-y-2">
+            {SCORE_KEYS.map(([k, l]) => (
+              <label key={k} className="flex items-center gap-3 text-sm">
+                <span className="w-28 shrink-0 text-muted">{l}</span>
+                <input type="range" min={1} max={10} value={f.scores[k]} className="flex-1 accent-[var(--color-primary)]"
+                  onChange={(e) => set("scores", { ...f.scores, [k]: Number(e.target.value) })} />
+                <span className="num w-6 text-right font-medium">{f.scores[k]}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Drawer>
+  );
+}

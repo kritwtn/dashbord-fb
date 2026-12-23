@@ -9,7 +9,7 @@ import { TopProgress } from "@/components/TopProgress";
 import { AuthProvider } from "@/lib/auth";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
-import { AiLabelPage, AudiencePage, DailyPage, OverviewPage, PageLayout, PostPage, PostsPage, TiersPage, TimingPage } from "./pages/PageRoutes";
+import { AiLabelPage, AudiencePage, DailyPage, OverviewPage, PageLayout, PostPage, PostsPage, RadarPage, TiersPage, TimingPage } from "./pages/PageRoutes";
 import { RequireAdmin } from "./pages/RequireAdmin";
 
 createRoot(document.getElementById("root")!).render(
@@ -33,6 +33,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="daily" element={<DailyPage />} />
                   <Route path="tiers" element={<TiersPage />} />
                   <Route path="ai" element={<AiLabelPage />} />
+                  <Route path="radar" element={<RadarPage />} />
                   <Route path="post/:postKey" element={<PostPage />} />
                 </Route>
               </Route>

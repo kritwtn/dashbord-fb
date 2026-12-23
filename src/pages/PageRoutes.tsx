@@ -9,6 +9,8 @@ import { TimingView } from "@/components/TimingView";
 import { Overview } from "@/components/Overview";
 import { PostDetail } from "@/components/PostDetail";
 import { PostsView } from "@/components/PostsView";
+import { RadarView } from "@/components/RadarView";
+import { loadRadar } from "@/lib/radar";
 import { ErrorState } from "@/components/ui";
 import { forgetPostsList, REFRESH_EVENT, rememberPath } from "@/lib/nav";
 import { useAuth } from "@/lib/auth";
@@ -112,4 +114,11 @@ export function AiLabelPage() {
   if (error) return <Failed error={error} />;
   if (!data) return <PageSkeleton />;
   return <AiLabelView key={pageId} b={data} />;
+}
+
+export function RadarPage() {
+  const { data, error } = useData(loadRadar, []);
+  if (error) return <Failed error={error} />;
+  if (!data) return <PageSkeleton />;
+  return <RadarView items={data} />;
 }

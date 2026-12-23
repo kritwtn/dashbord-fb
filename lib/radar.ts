@@ -17,7 +17,7 @@ export type RadarCat = (typeof RADAR_CATS)[number][0];
 export const RADAR_STAGES = [
   ["idea", "ไอเดีย"],
   ["making", "กำลังทำ"],
-  ["posted", "โพสต์แล้ว"],
+  ["posted", "ทำแล้ว"],
   ["skip", "ข้าม"],
 ] as const;
 export type RadarStage = (typeof RADAR_STAGES)[number][0];
@@ -59,6 +59,8 @@ export type RadarItem = {
   note?: string;
   scores: Record<ScoreKey, number>;
   stage: RadarStage;
+  /** when it was ticked as done */
+  doneAt?: number;
   createdAt: number;
   updatedAt: number;
 };

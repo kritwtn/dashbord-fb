@@ -1,4 +1,4 @@
-import { ExternalLink, Plus, Radar, Search, Trash2, X } from "lucide-react";
+import { Check, ExternalLink, Plus, Radar, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { num } from "@/lib/format";
 import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
@@ -26,7 +26,7 @@ const BUCKET_STYLE: Record<Bucket, string> = {
   later: "bg-subtle text-faint",
   past: "bg-subtle text-faint line-through",
 };
-const STAGES_FILTER = [["open", "ยังไม่โพสต์"], ["posted", "โพสต์แล้ว"], ["skip", "ข้าม"], ["all", "ทั้งหมด"]] as const;
+const STAGES_FILTER = [["open", "ยังไม่ทำ"], ["posted", "ทำแล้ว"], ["skip", "ข้าม"], ["all", "ทั้งหมด"]] as const;
 type SortKey = "date" | "score" | "title" | "post";
 
 const blank = (): RadarItem => ({
@@ -60,6 +60,8 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const today = thaiToday();
   const [items, setItems] = useState(initial);
   const [edit, setEdit] = useState<RadarItem | null>(null);
+  // rows ticked on this visit stay in the list, so a mis-tap can be undone right there
+  const [touched, setTouched] = useState<Set<string>>(new Set());
 
   const when = (["all", ...BUCKETS.map(([k]) => k)] as string[]).find((k) => k === sp.get("when")) ?? "upcoming";
   const cat = RADAR_CATS.some(([c]) => c === sp.get("cat")) ? sp.get("cat")! : "all";
@@ -71,6 +73,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const patch = (p: Record<string, string | null>) => {
     const n = new URLSearchParams(sp.toString());
     for (const [k, v] of Object.entries(p)) v == null ? n.delete(k) : n.set(k, v);
+    setTouched(new Set());
     router.replace(n.toString() ? `${pathname}?${n}` : pathname);
     progress.pulse();
   };
@@ -83,7 +86,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
 
   const withBucket = useMemo(() => items.map((it) => ({ it, b: bucketOf(it, today), s: scoreOf(it) })), [items, today]);
   const stageOk = (s: RadarStage) => stage === "all" || (stage === "open" ? s === "idea" || s === "making" : s === stage);
-  const base = withBucket.filter(({ it }) => stageOk(it.stage) && (cat === "all" || it.cat === cat));
+  const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat));
   const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
   const needle = q.trim().toLowerCase();
   const list = base
@@ -108,7 +111,15 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
       throw e;
     }
   };
-  const setStage = (it: RadarItem, s: RadarStage) => persist({ ...it, stage: s, updatedAt: Date.now() }).catch(() => {});
+  const setStage = (it: RadarItem, s: RadarStage) => {
+    setTouched((t) => new Set(t).add(it.id));
+    persist({ ...it, stage: s, doneAt: s === "posted" ? Date.now() : undefined, updatedAt: Date.now() }).catch(() => {});
+  };
+  const toggleDone = (it: RadarItem) => {
+    const done = it.stage !== "posted";
+    setStage(it, done ? "posted" : "idea");
+    toast({ kind: "success", title: done ? "บันทึกว่าทำแล้ว" : "ยกเลิก “ทำแล้ว”", detail: it.title });
+  };
   const remove = async (it: RadarItem) => {
     if (!confirm(`ลบ "${it.title}" ?`)) return;
     try {
@@ -184,11 +195,12 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
           <>
             <ul className="divide-y divide-line md:hidden">
               {list.map(({ it, b, s }) => (
-                <li key={it.id} className="p-4" onClick={() => setEdit(it)}>
+                <li key={it.id} className={`p-4 ${it.stage === "posted" ? "opacity-60" : ""}`} onClick={() => setEdit(it)}>
                   <div className="flex items-start gap-3">
+                    <DoneBox on={it.stage === "posted"} onClick={() => toggleDone(it)} />
                     <Score s={s} />
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium leading-snug">{it.title}</div>
+                      <div className={`text-sm font-medium leading-snug ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
                       <div className="mt-0.5 text-xs text-muted">{it.place}</div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                         <span className={`badge ${BUCKET_STYLE[b]}`}>{whenLabel(it, today)}</span>
@@ -206,7 +218,8 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
               <table className="w-full text-sm">
                 <thead className="bg-subtle text-xs font-medium text-muted">
                   <tr className="border-b border-line">
-                    <th className="w-16 px-4 py-3 text-left">{th("score", "คะแนน")}</th>
+                    <th className="w-16 whitespace-nowrap px-4 py-3 text-left font-medium">ทำแล้ว</th>
+                    <th className="w-16 px-3 py-3 text-left">{th("score", "คะแนน")}</th>
                     <th className="min-w-[260px] px-3 py-3 text-left">{th("title", "เหตุการณ์")}</th>
                     <th className="px-3 py-3 text-left">{th("date", "วันที่เกิด (ไทย)")}</th>
                     <th className="px-3 py-3 text-left">{th("post", "ควรโพสต์ภายใน")}</th>
@@ -217,10 +230,11 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                 </thead>
                 <tbody className="divide-y divide-line">
                   {list.map(({ it, b, s }) => (
-                    <tr key={it.id} onClick={() => setEdit(it)} className="group cursor-pointer transition-colors hover:bg-hover">
-                      <td className="px-4 py-2.5"><Score s={s} /></td>
+                    <tr key={it.id} onClick={() => setEdit(it)} className={`group cursor-pointer transition-colors hover:bg-hover ${it.stage === "posted" ? "opacity-60" : ""}`}>
+                      <td className="px-4 py-2.5"><DoneBox on={it.stage === "posted"} onClick={() => toggleDone(it)} /></td>
+                      <td className="px-3 py-2.5"><Score s={s} /></td>
                       <td className="px-3 py-2.5">
-                        <div className="font-medium transition-colors group-hover:text-primary-text">{it.title}</div>
+                        <div className={`font-medium transition-colors group-hover:text-primary-text ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
                         <div className="mt-0.5 max-w-[420px] truncate text-xs text-muted">{it.place}</div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
@@ -249,6 +263,16 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
     </div>
   );
 }
+
+const DoneBox = ({ on, onClick }: { on: boolean; onClick: () => void }) => (
+  <button onClick={(e) => { e.stopPropagation(); onClick(); }} aria-pressed={on} aria-label={on ? "ทำแล้ว (กดเพื่อยกเลิก)" : "ติ๊กว่าทำแล้ว"}
+    title={on ? "ทำแล้ว · กดเพื่อยกเลิก" : "ติ๊กว่าทำแล้ว"} className="-m-2 shrink-0 p-2">
+    <span className={`flex h-6 w-6 items-center justify-center rounded-md border-2 transition-colors ${
+      on ? "border-up bg-up text-white" : "border-line bg-surface hover:border-primary"}`}>
+      {on && <Check size={15} strokeWidth={3} />}
+    </span>
+  </button>
+);
 
 const Score = ({ s }: { s: number }) => (
   <span className={`num inline-flex h-9 w-11 items-center justify-center rounded-lg text-sm font-semibold ${

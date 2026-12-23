@@ -11,6 +11,7 @@ export const RADAR_CATS = [
   ["water", "ทะเล/น้ำ"],
   ["life", "สัตว์/พืช"],
   ["rare", "แปลก/หายาก"],
+  ["weather", "พยากรณ์อากาศ"],
   ["news", "ข่าวด่วนไทย"],
 ] as const;
 export type RadarCat = (typeof RADAR_CATS)[number][0];

@@ -18,14 +18,22 @@ const CAT = Object.fromEntries(RADAR_CATS) as Record<string, string>;
 const STAGE = Object.fromEntries(RADAR_STAGES) as Record<string, string>;
 const BUCKET = Object.fromEntries(BUCKETS.map(([k, l, h]) => [k, { label: l, hint: h }])) as Record<Bucket, { label: string; hint: string }>;
 const THAI = { yes: "เห็นในไทย", partial: "เห็นบางส่วน", no: "ไม่เห็นในไทย" } as const;
+/** urgency colours: orange = do it now, amber = start preparing, blue = plan, grey = just watch */
 const BUCKET_STYLE: Record<Bucket, string> = {
-  now: "bg-primary text-primary-ink",
-  soon: "bg-primary-soft text-primary-text",
-  plan: "bg-subtle text-text",
+  now: "bg-[#ea580c] text-white font-semibold",
+  soon: "urg-soon",
+  plan: "urg-plan",
   watch: "bg-subtle text-muted",
   later: "bg-subtle text-faint",
   past: "bg-subtle text-faint line-through",
 };
+const BUCKET_DOT: Record<Bucket, string> = {
+  now: "bg-[#ea580c]", soon: "bg-[#f59e0b]", plan: "bg-[#3b82f6]", watch: "bg-[#9ca3af]", later: "bg-[#d1d5db]", past: "bg-[#d1d5db]",
+};
+const BUCKET_TAG: Partial<Record<Bucket, string>> = { now: "ด่วน", soon: "เตรียม" };
+const Urgency = ({ b, text }: { b: Bucket; text: string }) => (
+  <span className={`badge whitespace-nowrap ${BUCKET_STYLE[b]}`}>{BUCKET_TAG[b] ? `${BUCKET_TAG[b]} · ${text}` : text}</span>
+);
 const STAGES_FILTER = [["open", "ยังไม่ทำ"], ["posted", "ทำแล้ว"], ["skip", "ข้าม"], ["all", "ทั้งหมด"]] as const;
 type SortKey = "date" | "score" | "title" | "post";
 
@@ -155,7 +163,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
         {BUCKETS.filter(([k]) => k !== "past").map(([k, label, hint]) => (
           <button key={k} onClick={() => patch({ when: when === k ? null : k })}
             className={`card px-4 py-3 text-left transition-colors ${when === k ? "ring-2 ring-primary" : "hover:bg-hover"}`}>
-            <div className="text-xs text-muted">{label}{hint && ` · ${hint}`}</div>
+            <div className="flex items-center gap-1.5 text-xs text-muted"><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${BUCKET_DOT[k]}`} />{label}{hint && ` · ${hint}`}</div>
             <div className="num mt-0.5 text-2xl font-semibold">{counts[k]}</div>
           </button>
         ))}
@@ -211,7 +219,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                       <div className={`text-sm font-medium leading-snug ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
                       <div className="mt-0.5 text-xs text-muted">{it.place}</div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className={`badge ${BUCKET_STYLE[b]}`}>{whenLabel(it, today)}</span>
+                        <Urgency b={b} text={whenLabel(it, today)} />
                         <span className="text-muted">{dateText(it)}</span>
                         {!it.confirmed && <span className="badge bg-subtle text-muted">คาดการณ์</span>}
                       </div>
@@ -248,7 +256,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                       <td className="whitespace-nowrap px-3 py-2.5">
                         <div>{dateText(it)}</div>
                         <div className="mt-0.5 flex items-center gap-1.5 text-xs">
-                          <span className={`badge ${BUCKET_STYLE[b]}`}>{whenLabel(it, today)}</span>
+                          <Urgency b={b} text={whenLabel(it, today)} />
                           {!it.confirmed && <span className="badge bg-subtle text-muted">คาดการณ์</span>}
                         </div>
                       </td>

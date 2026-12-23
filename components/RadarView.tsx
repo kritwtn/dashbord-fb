@@ -1,10 +1,10 @@
-import { Check, ExternalLink, Plus, Radar, Search, Trash2, X } from "lucide-react";
+import { CalendarCheck, Check, ExternalLink, Plus, Radar, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { num } from "@/lib/format";
 import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
 import {
   BUCKETS, bucketOf, daysUntil, deleteRadar, newRadarId, RADAR_CATS, RADAR_STAGES, saveRadar, SCORE_KEYS, scoreOf, thaiToday,
-  type Bucket, type RadarItem, type RadarStage,
+  planPosts, type Bucket, type PlanDay, type RadarItem, type RadarStage,
 } from "@/lib/radar";
 import { Drawer } from "./Drawer";
 import { useToast } from "./Toast";
@@ -95,6 +95,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
+  const plan = useMemo(() => planPosts(items, today), [items, today]);
   const withBucket = useMemo(() => items.map((it) => ({ it, b: bucketOf(it, today), s: scoreOf(it) })), [items, today]);
   const stageOk = (s: RadarStage) => stage === "all" || (stage === "open" ? s === "idea" || s === "making" : s === stage);
   const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat) && visOk(it.thai));
@@ -158,6 +159,8 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
         </div>
         <button className="btn btn-primary h-10" onClick={() => setEdit(blank())}><Plus size={16} />เพิ่มหัวข้อ</button>
       </div>
+
+      <PostPlan plan={plan} today={today} onOpen={setEdit} onDone={toggleDone} />
 
       {/* urgency buckets double as the time filter */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -409,5 +412,58 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
         </div>
       </div>
     </Drawer>
+  );
+}
+
+const dayName = (day: string, today: string) => {
+  const d = daysUntil(day, today);
+  if (d === 0) return "วันนี้";
+  if (d === 1) return "พรุ่งนี้";
+  return new Date(day + "T00:00:00Z").toLocaleDateString("th-TH", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+};
+
+/** "what to post each day" — built automatically from event dates, lead days and score */
+function PostPlan({ plan, today, onOpen, onDone }: {
+  plan: PlanDay[]; today: string; onOpen: (it: RadarItem) => void; onDone: (it: RadarItem) => void;
+}) {
+  const total = plan.reduce((n, d) => n + d.picks.length, 0);
+  return (
+    <section className="card overflow-hidden">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-4 py-3">
+        <h2 className="flex items-center gap-2 text-base font-semibold"><CalendarCheck size={17} className="text-primary-text" />แนะนำโพสต์ 7 วันนี้</h2>
+        <span className="text-xs text-muted">จัดให้อัตโนมัติจากวันเกิดเหตุการณ์ วันที่ควรโพสต์ก่อน และคะแนน · ติ๊ก ✓ เมื่อโพสต์แล้ว เรื่องถัดไปจะขึ้นมาแทน</span>
+      </div>
+      {!total ? (
+        <EmptyState title="ยังไม่มีเรื่องที่ควรโพสต์ใน 7 วันนี้" hint="เพิ่มหัวข้อ หรือรอรอบค้นหาถัดไป" />
+      ) : (
+        <div className="no-scrollbar flex snap-x gap-3 overflow-x-auto p-3 2xl:grid 2xl:grid-cols-7 2xl:overflow-visible">
+          {plan.map((d) => (
+            <div key={d.day} className={`flex w-64 shrink-0 snap-start flex-col rounded-xl border p-2.5 2xl:w-auto ${
+              d.day === today ? "border-primary bg-primary-soft" : "border-line bg-subtle"}`}>
+              <div className={`mb-2 px-1 text-xs font-semibold ${d.day === today ? "text-primary-text" : "text-muted"}`}>{dayName(d.day, today)}</div>
+              <div className="flex flex-1 flex-col gap-2">
+                {d.picks.length ? d.picks.map(({ it, reason, late }) => (
+                  <div key={it.id} role="button" tabIndex={0} onClick={() => onOpen(it)} onKeyDown={(e) => e.key === "Enter" && onOpen(it)}
+                    className="cursor-pointer rounded-lg border border-line bg-surface p-2.5 text-left transition-colors hover:border-primary">
+                    <div className="flex items-start gap-2">
+                      <DoneBox on={false} onClick={() => onDone(it)} />
+                      <div className="min-w-0 flex-1">
+                        <div className="line-clamp-3 text-[13px] font-medium leading-snug">{it.title}</div>
+                        <div className="mt-1 flex items-center gap-1.5 text-[11px]">
+                          <span className="num rounded bg-subtle px-1 font-semibold">{scoreOf(it).toFixed(1)}</span>
+                          <span className="truncate text-muted">{CAT[it.cat]}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className={`mt-1.5 text-[11px] leading-snug ${late ? "font-semibold text-[#ea580c]" : "text-muted"}`}>{reason}</div>
+                    {it.hook && <div className="mt-1.5 line-clamp-2 border-l-2 border-primary pl-2 text-[11px] italic leading-snug text-muted">{it.hook}</div>}
+                  </div>
+                )) : <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line px-2 py-4 text-center text-[11px] text-faint">ว่าง — โพสต์เรื่องจากรายการด้านล่างได้</div>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

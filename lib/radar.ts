@@ -17,6 +17,7 @@ export const RADAR_CATS = [
   ["science", "วิทยาศาสตร์/อวกาศ"],
   ["history", "วันครบรอบ/ประวัติศาสตร์"],
   ["trend", "กระแส/อีเวนต์"],
+  ["guide", "เรื่องเกี่ยวเนื่อง/ไกด์"],
 ] as const;
 export type RadarCat = (typeof RADAR_CATS)[number][0];
 
@@ -63,6 +64,8 @@ export type RadarItem = {
   leadDays?: number;
   hook?: string;
   note?: string;
+  /** spin-off topic: the main event it hangs off (free text, e.g. "สงกรานต์ 2027") */
+  relatedTo?: string;
   scores: Record<ScoreKey, number>;
   stage: RadarStage;
   /** when it was ticked as done */

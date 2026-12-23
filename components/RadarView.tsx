@@ -220,7 +220,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                     <Score s={s} />
                     <div className="min-w-0 flex-1">
                       <div className={`text-sm font-medium leading-snug ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
-                      <div className="mt-0.5 text-xs text-muted">{it.place}</div>
+                      <div className="mt-0.5 text-xs text-muted">{it.relatedTo && <span className="text-primary-text">↳ {it.relatedTo} · </span>}{it.place}</div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                         <Urgency b={b} text={whenLabel(it, today)} />
                         <span className="text-muted">{dateText(it)}</span>
@@ -254,7 +254,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                       <td className="px-3 py-2.5"><Score s={s} /></td>
                       <td className="px-3 py-2.5">
                         <div className={`font-medium transition-colors group-hover:text-primary-text ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
-                        <div className="mt-0.5 max-w-[420px] truncate text-xs text-muted">{it.place}</div>
+                        <div className="mt-0.5 max-w-[420px] truncate text-xs text-muted">{it.relatedTo && <span className="text-primary-text">↳ {it.relatedTo} · </span>}{it.place}</div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
                         <div>{dateText(it)}</div>
@@ -318,7 +318,7 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
   const [src, setSrc] = useState((item.sources ?? []).map((s) => `${s.name} | ${s.url}`).join("\n"));
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof RadarItem>(k: K, v: RadarItem[K]) => setF((x) => ({ ...x, [k]: v }));
-  const text = (k: "title" | "place" | "time" | "thaiNote" | "freq" | "media" | "confirmNote", label: string, wide = true) => (
+  const text = (k: "title" | "relatedTo" | "place" | "time" | "thaiNote" | "freq" | "media" | "confirmNote", label: string, wide = true) => (
     <Field label={label} wide={wide}><input className="input w-full" value={(f[k] as string) ?? ""} onChange={(e) => set(k, e.target.value)} /></Field>
   );
   const area = (k: "why" | "hook" | "note", label: string) => (
@@ -369,6 +369,7 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
           <Field label="ถึงวันที่ (ถ้าเป็นช่วง)"><input type="date" className="input w-full" value={f.dateEnd ?? ""} onChange={(e) => set("dateEnd", e.target.value)} /></Field>
           {text("time", "เวลา (เวลาไทย UTC+7)")}
           {text("place", "สถานที่ / ประเทศ")}
+          {text("relatedTo", "เกี่ยวเนื่องกับเรื่อง (ถ้ามี) เช่น สงกรานต์ 2027")}
           <Field label="เห็นจากไทยไหม">
             <select className="input w-full" value={f.thai} onChange={(e) => set("thai", e.target.value as RadarItem["thai"])}>
               {Object.entries(THAI).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

@@ -436,33 +436,34 @@ function PostPlan({ plan, today, onOpen, onDone }: {
       {!total ? (
         <EmptyState title="ยังไม่มีเรื่องที่ควรโพสต์ใน 7 วันนี้" hint="เพิ่มหัวข้อ หรือรอรอบค้นหาถัดไป" />
       ) : (
-        <div className="no-scrollbar flex snap-x gap-3 overflow-x-auto p-3 2xl:grid 2xl:grid-cols-7 2xl:overflow-visible">
+        <ol className="divide-y divide-line">
           {plan.map((d) => (
-            <div key={d.day} className={`flex w-64 shrink-0 snap-start flex-col rounded-xl border p-2.5 2xl:w-auto ${
-              d.day === today ? "border-primary bg-primary-soft" : "border-line bg-subtle"}`}>
-              <div className={`mb-2 px-1 text-xs font-semibold ${d.day === today ? "text-primary-text" : "text-muted"}`}>{dayName(d.day, today)}</div>
-              <div className="flex flex-1 flex-col gap-2">
-                {d.picks.length ? d.picks.map(({ it, reason, late }) => (
-                  <div key={it.id} role="button" tabIndex={0} onClick={() => onOpen(it)} onKeyDown={(e) => e.key === "Enter" && onOpen(it)}
-                    className="cursor-pointer rounded-lg border border-line bg-surface p-2.5 text-left transition-colors hover:border-primary">
-                    <div className="flex items-start gap-2">
+            <li key={d.day} className={`flex flex-col gap-2 px-4 py-3 sm:flex-row sm:gap-4 ${d.day === today ? "bg-primary-soft" : ""}`}>
+              <div className={`shrink-0 text-sm font-semibold sm:w-28 sm:pt-2.5 ${d.day === today ? "text-primary-text" : "text-muted"}`}>{dayName(d.day, today)}</div>
+              {d.picks.length ? (
+                <div className="grid min-w-0 flex-1 gap-2 lg:grid-cols-2">
+                  {d.picks.map(({ it, reason, late }) => (
+                    <div key={it.id} role="button" tabIndex={0} onClick={() => onOpen(it)} onKeyDown={(e) => e.key === "Enter" && onOpen(it)}
+                      className="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-surface p-3 text-left transition-colors hover:border-primary">
                       <DoneBox on={false} onClick={() => onDone(it)} />
                       <div className="min-w-0 flex-1">
-                        <div className="line-clamp-3 text-[13px] font-medium leading-snug">{it.title}</div>
-                        <div className="mt-1 flex items-center gap-1.5 text-[11px]">
-                          <span className="num rounded bg-subtle px-1 font-semibold">{scoreOf(it).toFixed(1)}</span>
-                          <span className="truncate text-muted">{CAT[it.cat]}</span>
+                        <div className="text-sm font-medium leading-snug">{it.title}</div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                          <span className="num rounded bg-subtle px-1.5 py-0.5 font-semibold">{scoreOf(it).toFixed(1)}</span>
+                          <span className="text-muted">{CAT[it.cat]}</span>
+                          <span className={late ? "font-semibold text-[#ea580c]" : "text-muted"}>· {reason}</span>
                         </div>
+                        {it.hook && <div className="mt-1.5 border-l-2 border-primary pl-2 text-xs italic leading-snug text-muted">{it.hook}</div>}
                       </div>
                     </div>
-                    <div className={`mt-1.5 text-[11px] leading-snug ${late ? "font-semibold text-[#ea580c]" : "text-muted"}`}>{reason}</div>
-                    {it.hook && <div className="mt-1.5 line-clamp-2 border-l-2 border-primary pl-2 text-[11px] italic leading-snug text-muted">{it.hook}</div>}
-                  </div>
-                )) : <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line px-2 py-4 text-center text-[11px] text-faint">ว่าง — โพสต์เรื่องจากรายการด้านล่างได้</div>}
-              </div>
-            </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex-1 self-center text-sm text-faint">ว่าง — เลือกเรื่องจากรายการด้านล่างมาโพสต์ได้</div>
+              )}
+            </li>
           ))}
-        </div>
+        </ol>
       )}
     </section>
   );

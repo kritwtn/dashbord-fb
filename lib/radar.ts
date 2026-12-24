@@ -18,6 +18,9 @@ export const RADAR_CATS = [
   ["history", "วันครบรอบ/ประวัติศาสตร์"],
   ["trend", "กระแส/อีเวนต์"],
   ["guide", "เรื่องเกี่ยวเนื่อง/ไกด์"],
+  ["border", "พรมแดน/ดินแดนแปลก"],
+  ["project", "โครงการ/สิ่งก่อสร้าง"],
+  ["thailand", "ไทยที่ไม่ค่อยมีคนรู้"],
 ] as const;
 export type RadarCat = (typeof RADAR_CATS)[number][0];
 
@@ -28,6 +31,20 @@ export const RADAR_STAGES = [
   ["skip", "ข้าม"],
 ] as const;
 export type RadarStage = (typeof RADAR_STAGES)[number][0];
+
+/**
+ * Three engines (target share of new topics, a starting point to tune):
+ * trending = ride upcoming events · untold = stories people don't know yet · debate = conflicting data / comparisons.
+ */
+export const RADAR_ENGINES = [
+  ["trending", "เกาะกระแส", 30],
+  ["untold", "เรื่องไม่เคยรู้", 50],
+  ["debate", "ชวนถกเถียง", 20],
+] as const;
+export type RadarEngine = (typeof RADAR_ENGINES)[number][0];
+export const engineOf = (it: Pick<RadarItem, "engine">): RadarEngine => it.engine ?? "trending";
+
+export const FIRST_MOVER = [["high", "สูง"], ["medium", "กลาง"], ["low", "ต่ำ"]] as const;
 
 export const SCORE_KEYS = [
   ["visual", "ภาพ"],
@@ -67,6 +84,21 @@ export type RadarItem = {
   /** spin-off topic: the main event it hangs off (free text, e.g. "สงกรานต์ 2027") */
   relatedTo?: string;
   scores: Record<ScoreKey, number>;
+  /** which radar engine found it (missing = trending, the original kind) */
+  engine?: RadarEngine;
+  /** not tied to a date: can be made any time (untold / debate topics) */
+  evergreen?: boolean;
+  /** the question the clip answers, one people never thought to ask */
+  question?: string;
+  /** how much Thai pages already covered it: 0 none found … 5 every page did it */
+  saturation?: number;
+  /** 1–10 how new our angle is */
+  originality?: number;
+  /** what our angle does that existing content doesn't */
+  differentiation?: string;
+  /** existing clips/posts on the topic we found */
+  competitorEvidence?: { name: string; url: string }[];
+  firstMover?: "high" | "medium" | "low";
   stage: RadarStage;
   /** when it was ticked as done */
   doneAt?: number;
@@ -91,12 +123,14 @@ export const BUCKETS = [
   ["plan", "31–90 วัน", "วางแผน"],
   ["watch", "91–180 วัน", "จับตา"],
   ["later", "เกิน 180 วัน", "ไกลออกไป"],
+  ["anytime", "ไม่จำกัดเวลา", "ทำได้ตลอด"],
   ["past", "ผ่านไปแล้ว", ""],
 ] as const;
 export type Bucket = (typeof BUCKETS)[number][0];
 
 /** urgency bucket; an event still running (inside its window) counts as "now" */
-export function bucketOf(it: Pick<RadarItem, "date" | "dateEnd">, today = thaiToday()): Bucket {
+export function bucketOf(it: Pick<RadarItem, "date" | "dateEnd" | "evergreen">, today = thaiToday()): Bucket {
+  if (it.evergreen) return "anytime";
   const end = daysUntil(it.dateEnd || it.date, today);
   if (end < 0) return "past";
   const d = daysUntil(it.date, today);

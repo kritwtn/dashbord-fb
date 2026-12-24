@@ -4,7 +4,7 @@ import { num } from "@/lib/format";
 import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
 import {
   BUCKETS, bucketOf, daysUntil, deleteRadar, newRadarId, RADAR_CATS, RADAR_STAGES, saveRadar, SCORE_KEYS, scoreOf, thaiToday,
-  type Bucket, type RadarItem, type RadarStage,
+  engineOf, FIRST_MOVER, RADAR_ENGINES, type Bucket, type RadarEngine, type RadarItem, type RadarStage,
 } from "@/lib/radar";
 import { Drawer } from "./Drawer";
 import { useToast } from "./Toast";
@@ -25,10 +25,11 @@ const BUCKET_STYLE: Record<Bucket, string> = {
   plan: "urg-plan",
   watch: "bg-subtle text-muted",
   later: "bg-subtle text-faint",
+  anytime: "bg-primary-soft text-primary-text",
   past: "bg-subtle text-faint line-through",
 };
 const BUCKET_DOT: Record<Bucket, string> = {
-  now: "bg-[#ea580c]", soon: "bg-[#f59e0b]", plan: "bg-[#3b82f6]", watch: "bg-[#9ca3af]", later: "bg-[#d1d5db]", past: "bg-[#d1d5db]",
+  now: "bg-[#ea580c]", soon: "bg-[#f59e0b]", plan: "bg-[#3b82f6]", watch: "bg-[#9ca3af]", later: "bg-[#d1d5db]", anytime: "bg-primary", past: "bg-[#d1d5db]",
 };
 const BUCKET_TAG: Partial<Record<Bucket, string>> = { now: "ด่วน", soon: "เตรียม" };
 const Urgency = ({ b, text }: { b: Bucket; text: string }) => (
@@ -43,7 +44,11 @@ const blank = (): RadarItem => ({
   createdAt: Date.now(), updatedAt: Date.now(),
 });
 
+const ENGINE = Object.fromEntries(RADAR_ENGINES.map(([k, l]) => [k, l])) as Record<RadarEngine, string>;
+const SAT = ["ยังไม่พบใครทำ", "มีข้อมูลกระจาย ยังไม่มีคลิป", "มีคนทำบ้าง", "หลายเพจทำแล้ว", "ทำกันแพร่หลาย", "แทบทุกเพจทำแล้ว"];
+
 const whenLabel = (it: RadarItem, today: string) => {
+  if (it.evergreen) return "ทำได้ตลอด";
   const d = daysUntil(it.date, today);
   const end = daysUntil(it.dateEnd || it.date, today);
   if (d > 1) return `อีก ${num(d)} วัน`;
@@ -51,7 +56,7 @@ const whenLabel = (it: RadarItem, today: string) => {
   if (d === 0) return "วันนี้";
   return end >= 0 ? "กำลังเกิดอยู่" : `ผ่านมา ${num(-end)} วัน`;
 };
-const dateText = (it: RadarItem) => (it.dateEnd && it.dateEnd !== it.date ? `${thDay(it.date)} – ${thDay(it.dateEnd)}` : thDay(it.date));
+const dateText = (it: RadarItem) => it.evergreen ? "ไม่ผูกกับวันที่" : (it.dateEnd && it.dateEnd !== it.date ? `${thDay(it.date)} – ${thDay(it.dateEnd)}` : thDay(it.date));
 /** day the clip should be out by */
 const postBy = (it: RadarItem) => {
   const d = new Date(`${it.date}T00:00:00Z`);
@@ -76,8 +81,8 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const cat = RADAR_CATS.some(([c]) => c === sp.get("cat")) ? sp.get("cat")! : "all";
   const vis = (["yes", "some", "no"] as const).find((v) => v === sp.get("th")) ?? "all";
   // "เห็นในไทย" only makes sense for things you look at in the sky/nature; news, trends and guides always pass
-  const SEEN = new Set(["astro", "sky", "geo", "water", "life", "rare"]);
-  const visOk = (it: RadarItem) => vis === "all" || !SEEN.has(it.cat) || (vis === "some" ? it.thai !== "no" : it.thai === vis);
+  const visOk = (it: RadarItem) => vis === "all" || (vis === "some" ? it.thai !== "no" : it.thai === vis);
+  const engine = (RADAR_ENGINES.map(([k]) => k) as string[]).find((k) => k === sp.get("eng")) ?? "all";
   const stage = STAGES_FILTER.some(([s]) => s === sp.get("stage")) ? sp.get("stage")! : "open";
   const urlQ = sp.get("q") ?? "";
   const [q, setQ] = useState(urlQ);
@@ -99,7 +104,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
 
   const withBucket = useMemo(() => items.map((it) => ({ it, b: bucketOf(it, today), s: scoreOf(it) })), [items, today]);
   const stageOk = (s: RadarStage) => stage === "all" || (stage === "open" ? s === "idea" || s === "making" : s === stage);
-  const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat) && visOk(it));
+  const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat) && (engine === "all" || engineOf(it) === engine) && visOk(it));
   const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
   const needle = q.trim().toLowerCase();
   const hit = (it: RadarItem) => [it.title, it.place, it.why, it.hook, it.note, it.relatedTo].some((s) => s?.toLowerCase().includes(needle));
@@ -113,6 +118,8 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
       if (sortKey === "post") return postBy(x.it).localeCompare(postBy(y.it)) * d;
       return x.it.date.localeCompare(y.it.date) * d;
     });
+  const openNow = withBucket.filter(({ it, b }) => b !== "past" && (it.stage === "idea" || it.stage === "making"));
+  const engCount = (e: string) => openNow.filter(({ it }) => engineOf(it) === e).length;
   const allUpcoming = withBucket.filter(({ it, b }) => b !== "past" && (it.stage === "idea" || it.stage === "making")).length;
 
   const persist = async (it: RadarItem) => {
@@ -151,7 +158,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
     <SortHeader label={label} align={align} active={sortKey === k} dir={sortDir}
       onSort={(dir) => patch({ sort: `${k}-${dir}` === "score-desc" ? null : `${k}-${dir}` })} />
   );
-  const filtered = when !== "upcoming" || vis !== "all" || cat !== "all" || stage !== "open" || !!q;
+  const filtered = when !== "upcoming" || engine !== "all" || vis !== "all" || cat !== "all" || stage !== "open" || !!q;
 
   return (
     <div className="fade-in mx-auto max-w-[1280px] space-y-5 px-4 pb-12 pt-6 sm:px-6">
@@ -164,7 +171,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
       </div>
 
       {/* urgency buckets double as the time filter */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {BUCKETS.filter(([k]) => k !== "past").map(([k, label, hint]) => (
           <button key={k} onClick={() => patch({ when: when === k ? null : k })}
             className={`card px-4 py-3 text-left transition-colors ${when === k ? "ring-2 ring-primary" : "hover:bg-hover"}`}>
@@ -172,6 +179,28 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
             <div className="num mt-0.5 text-2xl font-semibold">{counts[k]}</div>
           </button>
         ))}
+      </div>
+
+      {/* three engines: target share 30 / 50 / 20 */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <button onClick={() => patch({ eng: null })} className={`card px-4 py-3 text-left transition-colors ${engine === "all" ? "ring-2 ring-primary" : "hover:bg-hover"}`}>
+          <div className="text-xs text-muted">ทุกแบบ</div>
+          <div className="num mt-0.5 text-2xl font-semibold">{openNow.length}</div>
+        </button>
+        {RADAR_ENGINES.map(([k, label, target]) => {
+          const n = engCount(k);
+          const pct = openNow.length ? Math.round((n / openNow.length) * 100) : 0;
+          return (
+            <button key={k} onClick={() => patch({ eng: engine === k ? null : k })}
+              className={`card px-4 py-3 text-left transition-colors ${engine === k ? "ring-2 ring-primary" : "hover:bg-hover"}`}>
+              <div className="text-xs text-muted">{label}</div>
+              <div className="mt-0.5 flex items-baseline gap-2">
+                <span className="num text-2xl font-semibold">{n}</span>
+                <span className="text-xs text-muted">{pct}% · เป้า {target}%</span>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       <section className="card overflow-hidden">
@@ -190,7 +219,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-xs">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
             <input className="input w-full pl-9 pr-8" placeholder="ค้นหาทุกหัวข้อ เช่น แคนาดา…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหา" />
             {q && <button className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-text" onClick={() => { setQ(""); patch({ q: null }); }} aria-label="ล้างคำค้น"><X size={14} /></button>}
@@ -201,9 +230,9 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
               vis !== "all" ? "border-primary bg-primary/10 text-primary-text" : "border-line text-muted hover:bg-hover hover:text-text"}`}>
             {vis !== "all" && <Check size={14} strokeWidth={3} />}เฉพาะที่มองเห็นจากไทย
           </button>
-          {filtered && <button className="text-sm font-medium text-muted hover:text-text" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null }); }}>ล้างตัวกรอง</button>}
+          {filtered && <button className="text-sm font-medium text-muted hover:text-text" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null, eng: null }); }}>ล้างตัวกรอง</button>}
           <span className="ml-auto text-sm text-muted"><b className="num text-text">{list.length}</b> หัวข้อ
-            {!needle && filtered && allUpcoming > list.length && <> · ซ่อนอยู่ {allUpcoming - list.length} <button className="font-medium text-primary-text hover:underline" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null }); }}>แสดงทั้งหมด</button></>}
+            {!needle && filtered && allUpcoming > list.length && <> · ซ่อนอยู่ {allUpcoming - list.length} <button className="font-medium text-primary-text hover:underline" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null, eng: null }); }}>แสดงทั้งหมด</button></>}
           </span>
         </div>
 
@@ -219,13 +248,14 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                     <Score s={s} />
                     <div className="min-w-0 flex-1">
                       <div className={`text-sm font-medium leading-snug ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
+                      {it.question && <div className="mt-0.5 text-xs text-primary-text">? {it.question}</div>}
                       <div className="mt-0.5 text-xs text-muted">{it.relatedTo && <span className="text-primary-text">↳ {it.relatedTo} · </span>}{it.place}</div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                         <Urgency b={b} text={whenLabel(it, today)} />
                         <span className="text-muted">{dateText(it)}</span>
                         {!it.confirmed && <span className="badge bg-subtle text-muted">คาดการณ์</span>}
                       </div>
-                      <div className="mt-1 text-xs text-muted">ควรโพสต์ภายใน {thDay(postBy(it))} · {THAI[it.thai]}</div>
+                      <div className="mt-1 text-xs text-muted">{ENGINE[engineOf(it)]}{it.saturation != null && ` · ซ้ำ ${it.saturation}/5`} · {it.evergreen ? "ทำได้ตลอด" : `ควรโพสต์ภายใน ${thDay(postBy(it))}`}</div>
                     </div>
                     <StageSelect v={it.stage} onChange={(v) => setStage(it, v)} />
                   </div>
@@ -253,6 +283,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                       <td className="px-3 py-2.5"><Score s={s} /></td>
                       <td className="px-3 py-2.5">
                         <div className={`font-medium transition-colors group-hover:text-primary-text ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
+                        {it.question && <div className="mt-0.5 max-w-[460px] text-xs text-primary-text">? {it.question}</div>}
                         <div className="mt-0.5 max-w-[420px] truncate text-xs text-muted">{it.relatedTo && <span className="text-primary-text">↳ {it.relatedTo} · </span>}{it.place}</div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
@@ -262,8 +293,11 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                           {!it.confirmed && <span className="badge bg-subtle text-muted">คาดการณ์</span>}
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-muted">{thDay(postBy(it))}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-muted">{CAT[it.cat]}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-muted">{it.evergreen ? "ได้ตลอด" : thDay(postBy(it))}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-muted">
+                        <div>{CAT[it.cat]}</div>
+                        <div className="mt-0.5 text-xs">{ENGINE[engineOf(it)]}{it.saturation != null && ` · ซ้ำ ${it.saturation}/5`}</div>
+                      </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-muted">{THAI[it.thai]}</td>
                       <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}><StageSelect v={it.stage} onChange={(v) => setStage(it, v)} /></td>
                     </tr>
@@ -314,23 +348,26 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
   item: RadarItem; isNew: boolean; onClose: () => void; onSave: (it: RadarItem) => Promise<void>; onDelete: (it: RadarItem) => void;
 }) {
   const [f, setF] = useState(item);
+  const [comp, setComp] = useState((item.competitorEvidence ?? []).map((s) => `${s.name} | ${s.url}`).join("\n"));
   const [src, setSrc] = useState((item.sources ?? []).map((s) => `${s.name} | ${s.url}`).join("\n"));
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof RadarItem>(k: K, v: RadarItem[K]) => setF((x) => ({ ...x, [k]: v }));
   const text = (k: "title" | "relatedTo" | "place" | "time" | "thaiNote" | "freq" | "media" | "confirmNote", label: string, wide = true) => (
     <Field label={label} wide={wide}><input className="input w-full" value={(f[k] as string) ?? ""} onChange={(e) => set(k, e.target.value)} /></Field>
   );
-  const area = (k: "why" | "hook" | "note", label: string) => (
+  const area = (k: "why" | "hook" | "note" | "question" | "differentiation", label: string) => (
     <Field label={label} wide><textarea className="input min-h-[72px] w-full py-2" value={f[k] ?? ""} onChange={(e) => set(k, e.target.value)} /></Field>
   );
   const save = async () => {
     if (!f.title.trim() || !f.date) return;
-    const sources = src.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const lines = (t: string) => t.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
       const [a, b] = l.includes("|") ? l.split("|").map((s) => s.trim()) : [l, l];
       return { name: a || b, url: b };
     });
+    const sources = lines(src);
+    const competitorEvidence = lines(comp);
     setBusy(true);
-    try { await onSave({ ...f, title: f.title.trim(), sources, dateEnd: f.dateEnd || undefined, updatedAt: Date.now() }); } catch { setBusy(false); }
+    try { await onSave({ ...f, title: f.title.trim(), sources, competitorEvidence, dateEnd: f.dateEnd || undefined, updatedAt: Date.now() }); } catch { setBusy(false); }
   };
   const links = (item.sources ?? []).filter((s) => /^https?:\/\//.test(s.url));
 
@@ -354,6 +391,18 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
         )}
         <div className="grid grid-cols-2 gap-3">
           {text("title", "ชื่อเหตุการณ์")}
+          <Field label="แบบ (เครื่องยนต์)">
+            <select className="input w-full" value={engineOf(f)} onChange={(e) => set("engine", e.target.value as RadarEngine)}>
+              {RADAR_ENGINES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="ผูกกับวันที่ไหม">
+            <div className="seg">
+              <button type="button" data-active={!f.evergreen} onClick={() => set("evergreen", false)}>มีวันที่</button>
+              <button type="button" data-active={!!f.evergreen} onClick={() => set("evergreen", true)}>ทำได้ตลอด</button>
+            </div>
+          </Field>
+          {area("question", "คำถามหลักของคลิป (คำถามที่คนไม่เคยคิดจะถาม)")}
           <Field label="หมวด">
             <select className="input w-full" value={f.cat} onChange={(e) => set("cat", e.target.value as RadarItem["cat"])}>
               {RADAR_CATS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -389,6 +438,25 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
           {area("why", "ทำไมน่าสนใจ")}
           {text("media", "ภาพ/วิดีโอจริงหาได้จากไหน")}
           {area("hook", "Hook / ชื่อคลิป")}
+          <Field label="ความซ้ำในไทย (0–5)">
+            <select className="input w-full" value={f.saturation ?? ""} onChange={(e) => set("saturation", e.target.value === "" ? undefined : Number(e.target.value))}>
+              <option value="">ยังไม่ตรวจ</option>
+              {SAT.map((l, i) => <option key={i} value={i}>{i} · {l}</option>)}
+            </select>
+          </Field>
+          <Field label="โอกาสเป็นคนแรก">
+            <select className="input w-full" value={f.firstMover ?? ""} onChange={(e) => set("firstMover", (e.target.value || undefined) as RadarItem["firstMover"])}>
+              <option value="">ยังไม่ประเมิน</option>
+              {FIRST_MOVER.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label={`ความใหม่ของมุม (1–10): ${f.originality ?? "-"}`} wide>
+            <input type="range" min={1} max={10} value={f.originality ?? 5} className="w-full accent-[var(--color-primary)]" onChange={(e) => set("originality", Number(e.target.value))} />
+          </Field>
+          {area("differentiation", "มุมของเราต่างจากที่มีอยู่ตรงไหน")}
+          <Field label="เนื้อหาที่มีคนทำแล้ว (บรรทัดละ 1: ชื่อ | URL)" wide>
+            <textarea className="input min-h-[60px] w-full py-2 font-mono text-xs" value={comp} onChange={(e) => setComp(e.target.value)} />
+          </Field>
           {area("note", "โน้ต")}
           <Field label="แหล่งอ้างอิง (บรรทัดละ 1: ชื่อ | URL)" wide>
             <textarea className="input min-h-[72px] w-full py-2 font-mono text-xs" value={src} onChange={(e) => setSrc(e.target.value)} />

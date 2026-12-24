@@ -4,7 +4,7 @@ import { num } from "@/lib/format";
 import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
 import {
   BUCKETS, bucketOf, daysUntil, deleteRadar, newRadarId, RADAR_CATS, RADAR_STAGES, saveRadar, SCORE_KEYS, scoreOf, thaiToday,
-  planPosts, type Bucket, type PlanDay, type RadarItem, type RadarStage,
+  type Bucket, type RadarItem, type RadarStage,
 } from "@/lib/radar";
 import { Drawer } from "./Drawer";
 import { useToast } from "./Toast";
@@ -75,7 +75,9 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const when = (BUCKETS.map(([k]) => k) as string[]).find((k) => k !== "past" && k === sp.get("when")) ?? "upcoming";
   const cat = RADAR_CATS.some(([c]) => c === sp.get("cat")) ? sp.get("cat")! : "all";
   const vis = (["yes", "some", "no"] as const).find((v) => v === sp.get("th")) ?? "all";
-  const visOk = (t: RadarItem["thai"]) => vis === "all" || (vis === "some" ? t !== "no" : t === vis);
+  // "เห็นในไทย" only makes sense for things you look at in the sky/nature; news, trends and guides always pass
+  const SEEN = new Set(["astro", "sky", "geo", "water", "life", "rare"]);
+  const visOk = (it: RadarItem) => vis === "all" || !SEEN.has(it.cat) || (vis === "some" ? it.thai !== "no" : it.thai === vis);
   const stage = STAGES_FILTER.some(([s]) => s === sp.get("stage")) ? sp.get("stage")! : "open";
   const urlQ = sp.get("q") ?? "";
   const [q, setQ] = useState(urlQ);
@@ -95,15 +97,15 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
-  const plan = useMemo(() => planPosts(items, today), [items, today]);
   const withBucket = useMemo(() => items.map((it) => ({ it, b: bucketOf(it, today), s: scoreOf(it) })), [items, today]);
   const stageOk = (s: RadarStage) => stage === "all" || (stage === "open" ? s === "idea" || s === "making" : s === stage);
-  const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat) && visOk(it.thai));
+  const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat) && visOk(it));
   const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
   const needle = q.trim().toLowerCase();
-  const list = base
-    .filter(({ b }) => b !== "past" && (when === "upcoming" || b === when))
-    .filter(({ it }) => !needle || [it.title, it.place, it.why, it.hook, it.note].some((s) => s?.toLowerCase().includes(needle)))
+  const hit = (it: RadarItem) => [it.title, it.place, it.why, it.hook, it.note, it.relatedTo].some((s) => s?.toLowerCase().includes(needle));
+  // typing a search looks through every upcoming topic, whatever the filters say, so nothing is ever "missing"
+  const list = (needle ? withBucket.filter(({ it, b }) => b !== "past" && hit(it))
+    : base.filter(({ b }) => b !== "past" && (when === "upcoming" || b === when)))
     .sort((x, y) => {
       const d = sortDir === "asc" ? 1 : -1;
       if (sortKey === "score") return (x.s - y.s) * d || x.it.date.localeCompare(y.it.date);
@@ -111,6 +113,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
       if (sortKey === "post") return postBy(x.it).localeCompare(postBy(y.it)) * d;
       return x.it.date.localeCompare(y.it.date) * d;
     });
+  const allUpcoming = withBucket.filter(({ it, b }) => b !== "past" && (it.stage === "idea" || it.stage === "making")).length;
 
   const persist = async (it: RadarItem) => {
     const prev = items;
@@ -155,12 +158,10 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">เรดาร์หัวข้อ</h1>
-          <p className="mt-1 text-sm text-muted">ปรากฏการณ์ธรรมชาติที่กำลังจะเกิด เก็บไว้ทำคลิปล่วงหน้า · วันเวลาเป็นเวลาไทย · ใช้ร่วมกันทุกเพจ</p>
+          <p className="mt-1 text-sm text-muted">หัวข้อที่กำลังจะเกิดหรือกำลังเป็นกระแส (ธรรมชาติ ข่าว กระแส ไกด์) เก็บไว้ทำคลิป · วันเวลาเป็นเวลาไทย · ใช้ร่วมกันทุกเพจ</p>
         </div>
         <button className="btn btn-primary h-10" onClick={() => setEdit(blank())}><Plus size={16} />เพิ่มหัวข้อ</button>
       </div>
-
-      <PostPlan plan={plan} today={today} onOpen={setEdit} onDone={toggleDone} />
 
       {/* urgency buckets double as the time filter */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -191,25 +192,23 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
           <div className="relative min-w-0 flex-1 sm:max-w-xs">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
-            <input className="input w-full pl-9 pr-8" placeholder="ค้นหาเหตุการณ์ สถานที่ hook…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหา" />
+            <input className="input w-full pl-9 pr-8" placeholder="ค้นหาทุกหัวข้อ เช่น แคนาดา…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหา" />
             {q && <button className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-text" onClick={() => { setQ(""); patch({ q: null }); }} aria-label="ล้างคำค้น"><X size={14} /></button>}
           </div>
-          <select className="input" value={when} onChange={(e) => patch({ when: e.target.value === "upcoming" ? null : e.target.value })} aria-label="ช่วงเวลา">
-            <option value="upcoming">ยังไม่ถึง/กำลังเกิด</option>
-            {BUCKETS.filter(([k]) => k !== "past").map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
-          <select className="input" value={vis} onChange={(e) => patch({ th: e.target.value === "all" ? null : e.target.value })} aria-label="เห็นในไทย">
-            <option value="all">ไทยเห็น/ไม่เห็น: ทั้งหมด</option>
-            <option value="yes">เห็นในไทย</option>
-            <option value="some">เห็นในไทยได้บ้าง (รวมบางส่วน)</option>
-            <option value="no">ไม่เห็นในไทย</option>
-          </select>
+          <button onClick={() => patch({ th: vis === "all" ? "some" : null })} aria-pressed={vis !== "all"}
+            title="ซ่อนปรากฏการณ์ธรรมชาติที่มองไม่เห็นจากไทย (ข่าว กระแส ไกด์ ยังแสดงเสมอ)"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${
+              vis !== "all" ? "border-primary bg-primary/10 text-primary-text" : "border-line text-muted hover:bg-hover hover:text-text"}`}>
+            {vis !== "all" && <Check size={14} strokeWidth={3} />}เฉพาะที่มองเห็นจากไทย
+          </button>
           {filtered && <button className="text-sm font-medium text-muted hover:text-text" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null }); }}>ล้างตัวกรอง</button>}
-          <span className="ml-auto text-sm text-muted"><b className="num text-text">{list.length}</b> หัวข้อ</span>
+          <span className="ml-auto text-sm text-muted"><b className="num text-text">{list.length}</b> หัวข้อ
+            {!needle && filtered && allUpcoming > list.length && <> · ซ่อนอยู่ {allUpcoming - list.length} <button className="font-medium text-primary-text hover:underline" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null }); }}>แสดงทั้งหมด</button></>}
+          </span>
         </div>
 
         {!list.length ? (
-          <EmptyState title="ไม่มีหัวข้อในรายการนี้" hint="กด “เพิ่มหัวข้อ” เพื่อบันทึกเหตุการณ์ใหม่" />
+          <EmptyState title={needle ? `ไม่พบ “${q}”` : "ไม่มีหัวข้อในรายการนี้"} hint={filtered ? "ลองกด “ล้างตัวกรอง”" : "กด “เพิ่มหัวข้อ” เพื่อบันทึกเหตุการณ์ใหม่"} />
         ) : (
           <>
             <ul className="divide-y divide-line md:hidden">
@@ -413,59 +412,5 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
         </div>
       </div>
     </Drawer>
-  );
-}
-
-const dayName = (day: string, today: string) => {
-  const d = daysUntil(day, today);
-  if (d === 0) return "วันนี้";
-  if (d === 1) return "พรุ่งนี้";
-  return new Date(day + "T00:00:00Z").toLocaleDateString("th-TH", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
-};
-
-/** "what to post each day" — built automatically from event dates, lead days and score */
-function PostPlan({ plan, today, onOpen, onDone }: {
-  plan: PlanDay[]; today: string; onOpen: (it: RadarItem) => void; onDone: (it: RadarItem) => void;
-}) {
-  const total = plan.reduce((n, d) => n + d.picks.length, 0);
-  return (
-    <section className="card overflow-hidden">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-4 py-3">
-        <h2 className="flex items-center gap-2 text-base font-semibold"><CalendarCheck size={17} className="text-primary-text" />แนะนำโพสต์ 7 วันนี้</h2>
-        <span className="text-xs text-muted">จัดให้อัตโนมัติจากวันเกิดเหตุการณ์ วันที่ควรโพสต์ก่อน และคะแนน · ติ๊ก ✓ เมื่อโพสต์แล้ว เรื่องถัดไปจะขึ้นมาแทน</span>
-      </div>
-      {!total ? (
-        <EmptyState title="ยังไม่มีเรื่องที่ควรโพสต์ใน 7 วันนี้" hint="เพิ่มหัวข้อ หรือรอรอบค้นหาถัดไป" />
-      ) : (
-        <ol className="divide-y divide-line">
-          {plan.map((d) => (
-            <li key={d.day} className={`flex flex-col gap-2 px-4 py-3 sm:flex-row sm:gap-4 ${d.day === today ? "bg-primary-soft" : ""}`}>
-              <div className={`shrink-0 text-sm font-semibold sm:w-28 sm:pt-2.5 ${d.day === today ? "text-primary-text" : "text-muted"}`}>{dayName(d.day, today)}</div>
-              {d.picks.length ? (
-                <div className="grid min-w-0 flex-1 gap-2 lg:grid-cols-2">
-                  {d.picks.map(({ it, reason, late }) => (
-                    <div key={it.id} role="button" tabIndex={0} onClick={() => onOpen(it)} onKeyDown={(e) => e.key === "Enter" && onOpen(it)}
-                      className="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-surface p-3 text-left transition-colors hover:border-primary">
-                      <DoneBox on={false} onClick={() => onDone(it)} />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium leading-snug">{it.title}</div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                          <span className="num rounded bg-subtle px-1.5 py-0.5 font-semibold">{scoreOf(it).toFixed(1)}</span>
-                          <span className="text-muted">{CAT[it.cat]}</span>
-                          <span className={late ? "font-semibold text-[#ea580c]" : "text-muted"}>· {reason}</span>
-                        </div>
-                        {it.hook && <div className="mt-1.5 border-l-2 border-primary pl-2 text-xs italic leading-snug text-muted">{it.hook}</div>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex-1 self-center text-sm text-faint">ว่าง — เลือกเรื่องจากรายการด้านล่างมาโพสต์ได้</div>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
   );
 }

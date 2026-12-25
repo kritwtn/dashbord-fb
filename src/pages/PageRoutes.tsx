@@ -6,6 +6,7 @@ import { AudienceView } from "@/components/AudienceView";
 import { DailyView } from "@/components/DailyView";
 import { TiersView } from "@/components/TiersView";
 import { TimingView } from "@/components/TimingView";
+import { SlotsView } from "@/components/SlotsView";
 import { Overview } from "@/components/Overview";
 import { PostDetail } from "@/components/PostDetail";
 import { PostsView } from "@/components/PostsView";
@@ -106,6 +107,14 @@ export function TimingPage() {
   if (error) return <Failed error={error} />;
   if (!data) return <PageSkeleton />;
   return <TimingView key={pageId} b={data} />;
+}
+
+export function SlotsPage() {
+  const { pageId = "" } = useParams();
+  const { data, error } = useData(() => loadPage(pageId), [pageId]);
+  if (error) return <Failed error={error} />;
+  if (!data) return <PageSkeleton />;
+  return <SlotsView key={pageId} b={data} />;
 }
 
 export function AiLabelPage() {

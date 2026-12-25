@@ -99,6 +99,8 @@ export type RadarItem = {
   /** existing clips/posts on the topic we found */
   competitorEvidence?: { name: string; url: string }[];
   firstMover?: "high" | "medium" | "low";
+  /** the page/channel that gave us the idea (tag shown on the topic) */
+  inspiredBy?: { name: string; url?: string };
   stage: RadarStage;
   /** when it was ticked as done */
   doneAt?: number;

@@ -144,6 +144,7 @@
 
 ### ฟิลด์ที่ต้องใส่ทุกหัวข้อ
 - `saturation` 0–5 · `originality` 1–10 (ความใหม่ของมุม) · `differentiation` · `competitorEvidence` [{name,url}] ตัวอย่างที่เจอพร้อมลิงก์ (ไม่เจอใส่ []) · `firstMover` high/medium/low
+- `inspiredBy` {name,url}: **ถ้าได้ไอเดียหัวข้อมาจากเพจ/ช่อง/โพสต์ไหน ต้องใส่ทุกครั้ง** (ผู้ใช้สั่ง 25 ธ.ค. 2569) เช่น คลิปของ Geoglobetales, โพสต์ r/MapPorn, เพจใน radar-watch.md · หน้าเว็บจะแสดงเป็นแท็ก "จากเพจ …" · ถ้าคิดเองหรือมาจากข่าว/หน่วยงานโดยตรง ไม่ต้องใส่
 
 ### ให้ความสำคัญกับหัวข้อที่
 - น่าสนใจสูง แต่การแข่งขันต่ำ (saturation ≤ 2 หรือมีมุมต่างชัด)
@@ -257,6 +258,7 @@ saturation ≥ 4 และหามุมต่างไม่ได้ → ไ�
   "differentiation": "มุมของเราต่างจากที่มีอยู่ตรงไหน + ค้นตรวจที่ไหนบ้าง",
   "competitorEvidence": [{ "name": "เพจ/ช่อง + ชื่อคลิป", "url": "https://..." }],
   "firstMover": "high|medium|low",
+  "inspiredBy": { "name": "เพจ/ช่องที่เป็นต้นไอเดีย (ถ้ามี)", "url": "https://..." },
   "scores": { "visual": 1, "rarity": 1, "curiosity": 1, "viral": 1, "map": 1, "timely": 1 }
 }
 ```

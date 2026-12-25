@@ -107,7 +107,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat) && (engine === "all" || engineOf(it) === engine) && visOk(it));
   const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
   const needle = q.trim().toLowerCase();
-  const hit = (it: RadarItem) => [it.title, it.place, it.why, it.hook, it.note, it.relatedTo].some((s) => s?.toLowerCase().includes(needle));
+  const hit = (it: RadarItem) => [it.title, it.place, it.why, it.hook, it.note, it.relatedTo, it.inspiredBy?.name].some((s) => s?.toLowerCase().includes(needle));
   // typing a search looks through every upcoming topic, whatever the filters say, so nothing is ever "missing"
   const list = (needle ? withBucket.filter(({ it, b }) => b !== "past" && hit(it))
     : base.filter(({ b }) => b !== "past" && (when === "upcoming" || b === when)))
@@ -249,7 +249,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                     <div className="min-w-0 flex-1">
                       <div className={`text-sm font-medium leading-snug ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
                       {it.question && <div className="mt-0.5 text-xs text-primary-text">? {it.question}</div>}
-                      <div className="mt-0.5 text-xs text-muted">{it.relatedTo && <span className="text-primary-text">↳ {it.relatedTo} · </span>}{it.place}</div>
+                      <div className="mt-0.5 text-xs text-muted">{it.relatedTo && <span className="text-primary-text">↳ {it.relatedTo} · </span>}{it.place}{it.inspiredBy && <> · <PageTag p={it.inspiredBy} /></>}</div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                         <Urgency b={b} text={whenLabel(it, today)} />
                         <span className="text-muted">{dateText(it)}</span>
@@ -284,7 +284,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                       <td className="px-3 py-2.5">
                         <div className={`font-medium transition-colors group-hover:text-primary-text ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
                         {it.question && <div className="mt-0.5 max-w-[460px] text-xs text-primary-text">? {it.question}</div>}
-                        <div className="mt-0.5 max-w-[420px] truncate text-xs text-muted">{it.relatedTo && <span className="text-primary-text">↳ {it.relatedTo} · </span>}{it.place}</div>
+                        <div className="mt-0.5 max-w-[420px] truncate text-xs text-muted">{it.relatedTo && <span className="text-primary-text">↳ {it.relatedTo} · </span>}{it.place}{it.inspiredBy && <> · <PageTag p={it.inspiredBy} /></>}</div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
                         <div>{dateText(it)}</div>
@@ -344,11 +344,19 @@ const Field = ({ label, children, wide }: { label: string; children: React.React
   </label>
 );
 
+function PageTag({ p }: { p: NonNullable<RadarItem["inspiredBy"]> }) {
+  const cls = "badge bg-subtle text-primary-text";
+  return p.url
+    ? <a href={p.url} target="_blank" rel="noreferrer" className={`${cls} hover:underline`} onClick={(e) => e.stopPropagation()}>จากเพจ {p.name}</a>
+    : <span className={cls}>จากเพจ {p.name}</span>;
+}
+
 function Editor({ item, isNew, onClose, onSave, onDelete }: {
   item: RadarItem; isNew: boolean; onClose: () => void; onSave: (it: RadarItem) => Promise<void>; onDelete: (it: RadarItem) => void;
 }) {
   const [f, setF] = useState(item);
   const [comp, setComp] = useState((item.competitorEvidence ?? []).map((s) => `${s.name} | ${s.url}`).join("\n"));
+  const [insp, setInsp] = useState(item.inspiredBy ? [item.inspiredBy.name, item.inspiredBy.url].filter(Boolean).join(" | ") : "");
   const [src, setSrc] = useState((item.sources ?? []).map((s) => `${s.name} | ${s.url}`).join("\n"));
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof RadarItem>(k: K, v: RadarItem[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -366,8 +374,10 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
     });
     const sources = lines(src);
     const competitorEvidence = lines(comp);
+    const [iName, iUrl] = insp.split("|").map((x) => x.trim());
+    const inspiredBy = iName ? { name: iName, ...(iUrl ? { url: iUrl } : {}) } : undefined;
     setBusy(true);
-    try { await onSave({ ...f, title: f.title.trim(), sources, competitorEvidence, dateEnd: f.dateEnd || undefined, updatedAt: Date.now() }); } catch { setBusy(false); }
+    try { await onSave({ ...f, title: f.title.trim(), sources, competitorEvidence, inspiredBy, dateEnd: f.dateEnd || undefined, updatedAt: Date.now() }); } catch { setBusy(false); }
   };
   const links = (item.sources ?? []).filter((s) => /^https?:\/\//.test(s.url));
 
@@ -418,6 +428,7 @@ function Editor({ item, isNew, onClose, onSave, onDelete }: {
           {text("time", "เวลา (เวลาไทย UTC+7)")}
           {text("place", "สถานที่ / ประเทศ")}
           {text("relatedTo", "เกี่ยวเนื่องกับเรื่อง (ถ้ามี) เช่น สงกรานต์ 2027")}
+          <Field label="ได้ไอเดียจากเพจ (ชื่อ | ลิงก์)" wide><input className="input w-full" value={insp} onChange={(e) => setInsp(e.target.value)} placeholder="Geoglobetales | https://www.facebook.com/..." /></Field>
           <Field label="เห็นจากไทยไหม">
             <select className="input w-full" value={f.thai} onChange={(e) => set("thai", e.target.value as RadarItem["thai"])}>
               {Object.entries(THAI).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

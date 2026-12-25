@@ -1,5 +1,6 @@
 import {
   Bell, CalendarDays, Radar, ChartNoAxesColumn, Sparkles, ChevronDown, Clock, Eye, EyeOff, Globe2, History, LayoutDashboard, ListVideo, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, X,
+  Sunrise,
 } from "lucide-react";
 import Link from "@/lib/nav";
 import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
@@ -100,6 +101,7 @@ export function AppShell({ pages, pageId, email, syncs, children }: Props) {
     { href: `/p/${pageId}/ai`, label: "ป้าย AI", icon: Sparkles, active: pathname.startsWith(`/p/${pageId}/ai`) },
     { href: `/p/${pageId}/radar`, label: "เรดาร์หัวข้อ", icon: Radar, active: pathname.startsWith(`/p/${pageId}/radar`) },
     { href: `/p/${pageId}/timing`, label: "เวลาโพสต์", icon: Clock, active: pathname.startsWith(`/p/${pageId}/timing`) },
+    { href: `/p/${pageId}/slots`, label: "ช่วงลงคลิป", icon: Sunrise, active: pathname.startsWith(`/p/${pageId}/slots`) },
     { href: `/p/${pageId}/audience`, label: "ผู้ติดตาม", icon: Globe2, active: pathname.startsWith(`/p/${pageId}/audience`) },
   ];
   const title = nav.find((n) => n.active)?.label ?? "รายละเอียดโพสต์";

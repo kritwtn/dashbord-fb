@@ -37,7 +37,7 @@ async function main() {
   const [cmd, file] = process.argv.slice(2);
   const list = await loadRadar();
   if (cmd === "list") {
-    for (const x of list.sort((a, b) => a.date.localeCompare(b.date))) console.log(`${x.id} | ${x.date}${x.dateEnd ? `..${x.dateEnd}` : ""} | ${x.engine ?? "trending"}${x.evergreen ? "/evergreen" : ""} | ${x.cat} | ${x.title}${x.relatedTo ? ` ↳ ${x.relatedTo}` : ""} | ${x.stage}`);
+    for (const x of list.sort((a, b) => a.date.localeCompare(b.date))) console.log(`${x.id} | ${x.date}${x.dateEnd ? `..${x.dateEnd}` : ""} | ${x.engine ?? "trending"}${x.evergreen ? "/evergreen" : ""} | ${x.cat} | ${x.title}${x.relatedTo ? ` ↳ ${x.relatedTo}` : ""}${x.inspiredBy ? ` [จากเพจ ${x.inspiredBy.name}]` : ""} | ${x.stage}`);
     console.log(`total ${list.length}`);
     return;
   }

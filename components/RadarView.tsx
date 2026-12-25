@@ -14,6 +14,8 @@ import { EmptyState, SortHeader } from "./ui";
 /** "24 ธ.ค. 69" (Thai calendar year, short) */
 const thDay = (day: string) =>
   new Date(day + "T00:00:00Z").toLocaleDateString("th-TH", { timeZone: "UTC", day: "numeric", month: "short", year: "2-digit" });
+/** when the topic was saved: "26 ธ.ค. 69 14:05" (Bangkok time) */
+const addedText = (ms?: number) => ms ? new Date(ms).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 const CAT = Object.fromEntries(RADAR_CATS) as Record<string, string>;
 const STAGE = Object.fromEntries(RADAR_STAGES) as Record<string, string>;
 const BUCKET = Object.fromEntries(BUCKETS.map(([k, l, h]) => [k, { label: l, hint: h }])) as Record<Bucket, { label: string; hint: string }>;
@@ -36,7 +38,7 @@ const Urgency = ({ b, text }: { b: Bucket; text: string }) => (
   <span className={`badge whitespace-nowrap ${BUCKET_STYLE[b]}`}>{BUCKET_TAG[b] ? `${BUCKET_TAG[b]} · ${text}` : text}</span>
 );
 const STAGES_FILTER = [["open", "ยังไม่ทำ"], ["posted", "ทำแล้ว"], ["skip", "ข้าม"], ["all", "ทั้งหมด"]] as const;
-type SortKey = "date" | "score" | "title" | "post";
+type SortKey = "date" | "score" | "title" | "post" | "added";
 
 const blank = (): RadarItem => ({
   id: newRadarId(), title: "", cat: "astro", date: thaiToday(), place: "", thai: "no", confirmed: true,
@@ -75,6 +77,8 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const [edit, setEdit] = useState<RadarItem | null>(null);
   // rows ticked on this visit stay in the list, so a mis-tap can be undone right there
   const [touched, setTouched] = useState<Set<string>>(new Set());
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const toggleSel = (id: string) => setSel((x) => { const n = new Set(x); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   // events that are over drop out of the page (kept in the database so the 12-hour search won't add them again)
   const when = (BUCKETS.map(([k]) => k) as string[]).find((k) => k !== "past" && k === sp.get("when")) ?? "upcoming";
@@ -115,6 +119,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
       const d = sortDir === "asc" ? 1 : -1;
       if (sortKey === "score") return (x.s - y.s) * d || x.it.date.localeCompare(y.it.date);
       if (sortKey === "title") return x.it.title.localeCompare(y.it.title, "th") * d;
+      if (sortKey === "added") return ((x.it.createdAt ?? 0) - (y.it.createdAt ?? 0)) * d;
       if (sortKey === "post") return postBy(x.it).localeCompare(postBy(y.it)) * d;
       return x.it.date.localeCompare(y.it.date) * d;
     });
@@ -137,10 +142,11 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
     setTouched((t) => new Set(t).add(it.id));
     persist({ ...it, stage: s, doneAt: s === "posted" ? Date.now() : undefined, updatedAt: Date.now() }).catch(() => {});
   };
-  const toggleDone = (it: RadarItem) => {
-    const done = it.stage !== "posted";
-    setStage(it, done ? "posted" : "idea");
-    toast({ kind: "success", title: done ? "บันทึกว่าทำแล้ว" : "ยกเลิก “ทำแล้ว”", detail: it.title });
+  const bulkStage = (s: RadarStage) => {
+    const picked = items.filter((it) => sel.has(it.id) && it.stage !== s);
+    picked.forEach((it) => setStage(it, s));
+    toast({ kind: "success", title: `ตั้ง ${sel.size} หัวข้อเป็น “${STAGE[s]}”` });
+    setSel(new Set());
   };
   const remove = async (it: RadarItem) => {
     if (!confirm(`ลบ "${it.title}" ?`)) return;
@@ -244,7 +250,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
               {list.map(({ it, b, s }) => (
                 <li key={it.id} className={`p-4 ${it.stage === "posted" ? "opacity-60" : ""}`} onClick={() => setEdit(it)}>
                   <div className="flex items-start gap-3">
-                    <DoneBox on={it.stage === "posted"} onClick={() => toggleDone(it)} />
+                    <SelectBox on={sel.has(it.id)} onClick={() => toggleSel(it.id)} />
                     <Score s={s} />
                     <div className="min-w-0 flex-1">
                       <div className={`text-sm font-medium leading-snug ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
@@ -253,6 +259,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                         <Urgency b={b} text={whenLabel(it, today)} />
                         <span className="text-muted">{dateText(it)}</span>
+                        <span className="text-muted">· เพิ่ม {addedText(it.createdAt)}</span>
                         {!it.confirmed && <span className="badge bg-subtle text-muted">คาดการณ์</span>}
                       </div>
                       <div className="mt-1 text-xs text-muted">{ENGINE[engineOf(it)]}{it.saturation != null && ` · ซ้ำ ${it.saturation}/5`} · {it.evergreen ? "ทำได้ตลอด" : `ควรโพสต์ภายใน ${thDay(postBy(it))}`}</div>
@@ -266,20 +273,24 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
               <table className="w-full text-sm">
                 <thead className="bg-subtle text-xs font-medium text-muted">
                   <tr className="border-b border-line">
-                    <th className="w-16 whitespace-nowrap px-4 py-3 text-left font-medium">ทำแล้ว</th>
+                    <th className="w-16 whitespace-nowrap px-4 py-3 text-left font-medium">
+                      <SelectBox on={list.length > 0 && list.every(({ it }) => sel.has(it.id))} label="เลือกทั้งหมดในรายการนี้"
+                        onClick={() => setSel((x) => list.every(({ it }) => x.has(it.id)) ? new Set() : new Set(list.map(({ it }) => it.id)))} />
+                    </th>
                     <th className="w-16 px-3 py-3 text-left">{th("score", "คะแนน")}</th>
                     <th className="min-w-[260px] px-3 py-3 text-left">{th("title", "เหตุการณ์")}</th>
                     <th className="px-3 py-3 text-left">{th("date", "วันที่เกิด (ไทย)")}</th>
                     <th className="px-3 py-3 text-left">{th("post", "ควรโพสต์ภายใน")}</th>
                     <th className="px-3 py-3 text-left font-medium">หมวด</th>
                     <th className="px-3 py-3 text-left font-medium">ไทย</th>
+                    <th className="px-3 py-3 text-left">{th("added", "เพิ่มเมื่อ")}</th>
                     <th className="px-3 py-3 text-left font-medium">สถานะงาน</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   {list.map(({ it, b, s }) => (
                     <tr key={it.id} onClick={() => setEdit(it)} className={`group cursor-pointer transition-colors hover:bg-hover ${it.stage === "posted" ? "opacity-60" : ""}`}>
-                      <td className="px-4 py-2.5"><DoneBox on={it.stage === "posted"} onClick={() => toggleDone(it)} /></td>
+                      <td className="px-4 py-2.5"><SelectBox on={sel.has(it.id)} onClick={() => toggleSel(it.id)} /></td>
                       <td className="px-3 py-2.5"><Score s={s} /></td>
                       <td className="px-3 py-2.5">
                         <div className={`font-medium transition-colors group-hover:text-primary-text ${it.stage === "posted" ? "line-through" : ""}`}>{it.title}</div>
@@ -299,6 +310,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
                         <div className="mt-0.5 text-xs">{ENGINE[engineOf(it)]}{it.saturation != null && ` · ซ้ำ ${it.saturation}/5`}</div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-muted">{THAI[it.thai]}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-xs text-muted">{addedText(it.createdAt)}</td>
                       <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}><StageSelect v={it.stage} onChange={(v) => setStage(it, v)} /></td>
                     </tr>
                   ))}
@@ -312,15 +324,26 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
       {edit && <Editor key={edit.id} item={edit} isNew={!items.some((x) => x.id === edit.id)} onClose={() => setEdit(null)}
         onSave={async (it) => { await persist(it); setEdit(null); toast({ kind: "success", title: "บันทึกหัวข้อแล้ว" }); }}
         onDelete={remove} />}
+      {sel.size > 0 && (
+        <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface px-4 py-3 shadow-[var(--shadow-pop)]">
+            <span className="text-sm font-medium">เลือก {sel.size} หัวข้อ · ตั้งเป็น</span>
+            {RADAR_STAGES.map(([k, l]) => (
+              <button key={k} className={`btn h-8 ${k === "posted" ? "btn-primary" : ""}`} onClick={() => bulkStage(k)}>{l}</button>
+            ))}
+            <button className="btn btn-ghost h-8 text-muted" onClick={() => setSel(new Set())}>ยกเลิก</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-const DoneBox = ({ on, onClick }: { on: boolean; onClick: () => void }) => (
-  <button onClick={(e) => { e.stopPropagation(); onClick(); }} aria-pressed={on} aria-label={on ? "ทำแล้ว (กดเพื่อยกเลิก)" : "ติ๊กว่าทำแล้ว"}
-    title={on ? "ทำแล้ว · กดเพื่อยกเลิก" : "ติ๊กว่าทำแล้ว"} className="-m-2 shrink-0 p-2">
+const SelectBox = ({ on, onClick, label }: { on: boolean; onClick: () => void; label?: string }) => (
+  <button onClick={(e) => { e.stopPropagation(); onClick(); }} aria-pressed={on} aria-label={label ?? (on ? "ยกเลิกการเลือก" : "เลือกหัวข้อนี้")}
+    title={label ?? (on ? "ยกเลิกการเลือก" : "เลือก แล้วตั้งสถานะด้านล่าง")} className="-m-2 shrink-0 p-2">
     <span className={`flex h-6 w-6 items-center justify-center rounded-md border-2 transition-colors ${
-      on ? "border-up bg-up text-white" : "border-line bg-surface hover:border-primary"}`}>
+      on ? "border-primary bg-primary text-primary-ink" : "border-line bg-surface hover:border-primary"}`}>
       {on && <Check size={15} strokeWidth={3} />}
     </span>
   </button>

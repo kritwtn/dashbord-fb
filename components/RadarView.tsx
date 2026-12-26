@@ -76,7 +76,6 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const [items, setItems] = useState(initial);
   const [edit, setEdit] = useState<RadarItem | null>(null);
   // rows ticked on this visit stay in the list, so a mis-tap can be undone right there
-  const [touched, setTouched] = useState<Set<string>>(new Set());
   const [sel, setSel] = useState<Set<string>>(new Set());
   const toggleSel = (id: string) => setSel((x) => { const n = new Set(x); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
@@ -95,7 +94,6 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const patch = (p: Record<string, string | null>) => {
     const n = new URLSearchParams(sp.toString());
     for (const [k, v] of Object.entries(p)) v == null ? n.delete(k) : n.set(k, v);
-    setTouched(new Set());
     router.replace(n.toString() ? `${pathname}?${n}` : pathname);
     progress.pulse();
   };
@@ -108,7 +106,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
 
   const withBucket = useMemo(() => items.map((it) => ({ it, b: bucketOf(it, today), s: scoreOf(it) })), [items, today]);
   const stageOk = (s: RadarStage) => stage === "all" || (stage === "open" ? s === "idea" || s === "making" : s === stage);
-  const base = withBucket.filter(({ it }) => (stageOk(it.stage) || touched.has(it.id)) && (cat === "all" || it.cat === cat) && (engine === "all" || engineOf(it) === engine) && visOk(it));
+  const base = withBucket.filter(({ it }) => stageOk(it.stage) && (cat === "all" || it.cat === cat) && (engine === "all" || engineOf(it) === engine) && visOk(it));
   const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
   const needle = q.trim().toLowerCase();
   const hit = (it: RadarItem) => [it.title, it.place, it.why, it.hook, it.note, it.relatedTo, it.inspiredBy?.name].some((s) => s?.toLowerCase().includes(needle));
@@ -138,13 +136,14 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
       throw e;
     }
   };
-  const setStage = (it: RadarItem, s: RadarStage) => {
-    setTouched((t) => new Set(t).add(it.id));
+  // a topic whose new status no longer fits the current filter leaves the list right away
+  const setStage = (it: RadarItem, s: RadarStage, quiet = false) => {
+    if (!quiet && !stageOk(s)) toast({ kind: "success", title: `ย้าย “${it.title.slice(0, 40)}” ไปที่ “${STAGE[s]}”` });
     persist({ ...it, stage: s, doneAt: s === "posted" ? Date.now() : undefined, updatedAt: Date.now() }).catch(() => {});
   };
   const bulkStage = (s: RadarStage) => {
     const picked = items.filter((it) => sel.has(it.id) && it.stage !== s);
-    picked.forEach((it) => setStage(it, s));
+    picked.forEach((it) => setStage(it, s, true));
     toast({ kind: "success", title: `ตั้ง ${sel.size} หัวข้อเป็น “${STAGE[s]}”` });
     setSel(new Set());
   };

@@ -85,6 +85,9 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
   const vis = (["yes", "some", "no"] as const).find((v) => v === sp.get("th")) ?? "all";
   // "เห็นในไทย" only makes sense for things you look at in the sky/nature; news, trends and guides always pass
   const visOk = (it: RadarItem) => vis === "all" || (vis === "some" ? it.thai !== "no" : it.thai === vis);
+  // "ทำได้ตลอด" topics have no date; this lets them be shown alone or hidden
+  const ev = (["dated", "ever"] as const).find((v) => v === sp.get("ev")) ?? "all";
+  const evOk = (it: RadarItem) => ev === "all" || (ev === "ever" ? !!it.evergreen : !it.evergreen);
   const engine = (RADAR_ENGINES.map(([k]) => k) as string[]).find((k) => k === sp.get("eng")) ?? "all";
   const stage = STAGES_FILTER.some(([s]) => s === sp.get("stage")) ? sp.get("stage")! : "open";
   const urlQ = sp.get("q") ?? "";
@@ -106,7 +109,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
 
   const withBucket = useMemo(() => items.map((it) => ({ it, b: bucketOf(it, today), s: scoreOf(it) })), [items, today]);
   const stageOk = (s: RadarStage) => stage === "all" || (stage === "open" ? s === "idea" || s === "making" : s === stage);
-  const base = withBucket.filter(({ it }) => stageOk(it.stage) && (cat === "all" || it.cat === cat) && (engine === "all" || engineOf(it) === engine) && visOk(it));
+  const base = withBucket.filter(({ it }) => stageOk(it.stage) && (cat === "all" || it.cat === cat) && (engine === "all" || engineOf(it) === engine) && visOk(it) && evOk(it));
   const counts = Object.fromEntries(BUCKETS.map(([k]) => [k, base.filter((x) => x.b === k).length])) as Record<Bucket, number>;
   const needle = q.trim().toLowerCase();
   const hit = (it: RadarItem) => [it.title, it.place, it.why, it.hook, it.note, it.relatedTo, it.inspiredBy?.name].some((s) => s?.toLowerCase().includes(needle));
@@ -163,7 +166,7 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
     <SortHeader label={label} align={align} active={sortKey === k} dir={sortDir}
       onSort={(dir) => patch({ sort: `${k}-${dir}` === "score-desc" ? null : `${k}-${dir}` })} />
   );
-  const filtered = when !== "upcoming" || engine !== "all" || vis !== "all" || cat !== "all" || stage !== "open" || !!q;
+  const filtered = when !== "upcoming" || engine !== "all" || vis !== "all" || ev !== "all" || cat !== "all" || stage !== "open" || !!q;
 
   return (
     <div className="fade-in mx-auto max-w-[1280px] space-y-5 px-4 pb-12 pt-6 sm:px-6">
@@ -229,15 +232,22 @@ export function RadarView({ items: initial }: { items: RadarItem[] }) {
             <input className="input w-full pl-9 pr-8" placeholder="ค้นหาทุกหัวข้อ เช่น แคนาดา…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="ค้นหา" />
             {q && <button className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-text" onClick={() => { setQ(""); patch({ q: null }); }} aria-label="ล้างคำค้น"><X size={14} /></button>}
           </div>
-          <button onClick={() => patch({ th: vis === "all" ? "some" : null })} aria-pressed={vis !== "all"}
-            title="ซ่อนปรากฏการณ์ธรรมชาติที่มองไม่เห็นจากไทย (ข่าว กระแส ไกด์ ยังแสดงเสมอ)"
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors ${
-              vis !== "all" ? "border-primary bg-primary/10 text-primary-text" : "border-line text-muted hover:bg-hover hover:text-text"}`}>
-            {vis !== "all" && <Check size={14} strokeWidth={3} />}เฉพาะที่มองเห็นจากไทย
-          </button>
-          {filtered && <button className="text-sm font-medium text-muted hover:text-text" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null, eng: null }); }}>ล้างตัวกรอง</button>}
+          <select className="input h-9 w-auto text-[13px]" aria-label="เห็นในไทย" value={vis === "yes" ? "some" : vis}
+            title="ใช้กับปรากฏการณ์ธรรมชาติ ว่ามองเห็นจากไทยไหม"
+            onChange={(e) => patch({ th: e.target.value === "all" ? null : e.target.value })}>
+            <option value="all">เห็นในไทย: ทั้งหมด</option>
+            <option value="some">เห็นในไทย</option>
+            <option value="no">ไม่เห็นในไทย</option>
+          </select>
+          <select className="input h-9 w-auto text-[13px]" aria-label="วันที่" value={ev}
+            onChange={(e) => patch({ ev: e.target.value === "all" ? null : e.target.value })}>
+            <option value="all">วันที่: ทั้งหมด</option>
+            <option value="dated">มีวันที่</option>
+            <option value="ever">ทำได้ตลอด</option>
+          </select>
+          {filtered && <button className="text-sm font-medium text-muted hover:text-text" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null, eng: null, ev: null }); }}>ล้างตัวกรอง</button>}
           <span className="ml-auto text-sm text-muted"><b className="num text-text">{list.length}</b> หัวข้อ
-            {!needle && filtered && allUpcoming > list.length && <> · ซ่อนอยู่ {allUpcoming - list.length} <button className="font-medium text-primary-text hover:underline" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null, eng: null }); }}>แสดงทั้งหมด</button></>}
+            {!needle && filtered && allUpcoming > list.length && <> · ซ่อนอยู่ {allUpcoming - list.length} <button className="font-medium text-primary-text hover:underline" onClick={() => { setQ(""); patch({ q: null, when: null, cat: null, stage: null, th: null, eng: null, ev: null }); }}>แสดงทั้งหมด</button></>}
           </span>
         </div>
 
